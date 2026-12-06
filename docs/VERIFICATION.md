@@ -191,6 +191,7 @@ GET http://songsearch.kugou.com/song_search_v2?platform=AndroidFilter&keyword=�
 - **灵动岛/锁屏**：改为使用系统 Now Playing，不创建额外 Live Activity 小组件。锁屏显示 Apple 官方播放器样式；灵动岛复用 `MPNowPlayingInfoCenter` 的封面。实测封面已加载 500×500。
 - **自定义歌单**：新增「歌单」Tab，支持新建、添加歌曲、歌单详情、队列播放；歌单持久化在 App 容器。
 - **LX 数据同步**：实现 LX 同步服务器 v4 的认证（AES/RSA）、WebSocket + message2call，支持拉取/上传自定义歌单。用本地 LX sync server 实测：上传 1 个歌单，服务器 `remoteListData 1`；清空本机后拉取，歌单和歌曲恢复。
+- **歌曲字段兼容**：LX MusicInfo 实际把歌曲 ID 放在 `meta.songId`（KG 为 `meta.hash`），专辑/封面/音质也在 `meta` 下。现已同时兼容嵌套 `meta` 与旧扁平字段，修复“只同步歌单名、歌单内歌曲为空”。推送时也输出 LX 标准 `meta` 结构。
 - **本地文件优先**：播放队列/歌单歌曲时按 id 或平台+songmid 命中下载记录，优先播放本地文件。
 - 工程不包含真实音源链接/key；音源信息只在运行时容器。
 

@@ -12,6 +12,7 @@ enum MusicPlatform: String, CaseIterable, Identifiable, Codable {
     case kg
     case tx
     case wy
+    case mg
 
     static let searchable: [MusicPlatform] = [.kw, .kg]
 
@@ -23,6 +24,7 @@ enum MusicPlatform: String, CaseIterable, Identifiable, Codable {
         case .kg: return "酷狗"
         case .tx: return "QQ音乐"
         case .wy: return "网易云"
+        case .mg: return "咪咕"
         }
     }
 }
@@ -459,9 +461,32 @@ struct SavedTrack: Codable, Identifiable {
         }
     }
 
+    var payloadDictionary: [String: Any] {
+        (try? JSONSerialization.jsonObject(with: Data(payloadJSON.utf8))) as? [String: Any] ?? [:]
+    }
+
     var musicTrack: MusicTrack {
-        let payload = (try? JSONSerialization.jsonObject(with: Data(payloadJSON.utf8))) as? [String: Any]
-            ?? ["source": platform.rawValue, "songmid": songmid, "name": name, "singer": singer]
+        var payload = payloadDictionary
+        let meta = payload["meta"] as? [String: Any] ?? [:]
+        payload["source"] = platform.rawValue
+        payload["songmid"] = songmid
+        payload["name"] = name
+        payload["singer"] = singer
+        if (payload["albumName"] as? String ?? "").isEmpty {
+            payload["albumName"] = albumName.isEmpty ? (meta["albumName"] ?? "") : albumName
+        }
+        if (payload["albumId"] as? String ?? "").isEmpty, let albumId = meta["albumId"] {
+            payload["albumId"] = albumId
+        }
+        if (payload["interval"] as? String ?? "").isEmpty { payload["interval"] = interval }
+        if (payload["img"] as? String ?? "").isEmpty, let pic = meta["picUrl"] { payload["img"] = pic }
+        if payload["types"] == nil, let qualitys = meta["qualitys"] { payload["types"] = qualitys }
+        if payload["_types"] == nil, let qualitys = meta["_qualitys"] { payload["_types"] = qualitys }
+        if payload["types"] == nil { payload["types"] = [["type": "128k", "size": ""]] }
+        if payload["_types"] == nil { payload["_types"] = ["128k": ["size": ""]] }
+        if payload["hash"] == nil, let hash = meta["hash"] { payload["hash"] = hash }
+        if payload["strMediaMid"] == nil, let mediaMid = meta["strMediaMid"] { payload["strMediaMid"] = mediaMid }
+        let imageText = imageURLString ?? (payload["img"] as? String) ?? ""
         return MusicTrack(
             platform: platform,
             songmid: songmid,
@@ -470,7 +495,7 @@ struct SavedTrack: Codable, Identifiable {
             albumName: albumName,
             albumId: albumId,
             interval: interval,
-            imageURL: URL(string: imageURLString ?? ""),
+            imageURL: URL(string: imageText),
             payload: payload
         )
     }
@@ -951,18 +976,27 @@ final class LXSyncManager: ObservableObject {
         for playlist in store.playlists {
             var tracks: [[String: Any]] = []
             for saved in playlist.tracks {
-                guard let data = saved.payloadJSON.data(using: .utf8),
-                      var dictionary = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
-                dictionary["id"] = saved.id
-                dictionary["name"] = saved.name
-                dictionary["singer"] = saved.singer
-                dictionary["source"] = saved.platform.rawValue
-                dictionary["songmid"] = saved.songmid
-                dictionary["interval"] = saved.interval
-                dictionary["albumName"] = saved.albumName
-                dictionary["albumId"] = saved.albumId
-                if let image = saved.imageURLString { dictionary["img"] = image }
-                tracks.append(dictionary)
+                let payload = saved.payloadDictionary
+                var meta = payload["meta"] as? [String: Any] ?? [:]
+                if meta["songId"] == nil { meta["songId"] = saved.songmid }
+                if meta["albumName"] == nil { meta["albumName"] = saved.albumName }
+                if meta["albumId"] == nil { meta["albumId"] = saved.albumId }
+                if meta["picUrl"] == nil, let image = saved.imageURLString { meta["picUrl"] = image }
+                if meta["qualitys"] == nil, let types = payload["types"] { meta["qualitys"] = types }
+                if meta["_qualitys"] == nil, let types = payload["_types"] { meta["_qualitys"] = types }
+                if meta["qualitys"] == nil { meta["qualitys"] = [["type": "128k", "size": ""]] }
+                if meta["_qualitys"] == nil { meta["_qualitys"] = ["128k": ["size": ""]] }
+                if saved.platform == .kg, meta["hash"] == nil, let hash = payload["hash"] { meta["hash"] = hash }
+                if saved.platform == .tx, meta["strMediaMid"] == nil, let mediaMid = payload["strMediaMid"] { meta["strMediaMid"] = mediaMid }
+                let trackID = saved.id.isEmpty ? "\(saved.platform.rawValue)_\(saved.songmid)" : saved.id
+                tracks.append([
+                    "id": trackID,
+                    "name": saved.name,
+                    "singer": saved.singer,
+                    "source": saved.platform.rawValue,
+                    "interval": saved.interval,
+                    "meta": meta,
+                ])
             }
             userList.append([
                 "id": playlist.id,
@@ -983,6 +1017,7 @@ final class LXSyncManager: ObservableObject {
         saveExtras(data["loveList"], key: "lx.sync.loveList")
         guard let userList = data["userList"] as? [[String: Any]] else { return }
         var playlists: [UserPlaylist] = []
+        var restoredTracks = 0
         for item in userList {
             guard let name = item["name"] as? String, !name.isEmpty,
                   let list = item["list"] as? [[String: Any]] else { continue }
@@ -994,6 +1029,7 @@ final class LXSyncManager: ObservableObject {
                 updatedAt = Date()
             }
             let tracks = list.compactMap { SavedTrack(remote: $0) }
+            restoredTracks += tracks.count
             playlists.append(UserPlaylist(
                 id: id.isEmpty ? UUID().uuidString : id,
                 name: name,
@@ -1003,6 +1039,7 @@ final class LXSyncManager: ObservableObject {
             ))
         }
         store.replaceAll(playlists)
+        DebugLog.write("[SYNC] pulled playlists=\(playlists.count) tracks=\(restoredTracks)")
     }
 
     private func storedExtras(_ key: String) -> [[String: Any]] {
@@ -1020,20 +1057,31 @@ final class LXSyncManager: ObservableObject {
 
 extension SavedTrack {
     init?(remote: [String: Any]) {
-        let source = stringValue(remote["source"])
-        guard let platform = MusicPlatform(rawValue: source),
-              let songmid = (remote["songmid"] as? String) ?? (remote["songmid"] as? NSNumber)?.stringValue,
-              !songmid.isEmpty else { return nil }
+        var source = stringValue(remote["source"]).lowercased()
+        if source.isEmpty {
+            let rawID = stringValue(remote["id"])
+            if let prefix = rawID.split(separator: "_").first { source = String(prefix).lowercased() }
+        }
+        guard let platform = MusicPlatform(rawValue: source) else { return nil }
+        let meta = remote["meta"] as? [String: Any] ?? [:]
+        var songmid = stringValue(remote["songmid"])
+        if songmid.isEmpty { songmid = stringValue(meta["songId"]) }
+        if songmid.isEmpty { songmid = stringValue(meta["hash"]) }
+        if songmid.isEmpty {
+            let rawID = stringValue(remote["id"])
+            if let range = rawID.range(of: "_") { songmid = String(rawID[range.upperBound...]) }
+        }
+        guard !songmid.isEmpty else { return nil }
         let id = stringValue(remote["id"])
         self.id = id.isEmpty ? "\(platform.rawValue)_\(songmid)" : id
         self.platform = platform
         self.songmid = songmid
         name = stringValue(remote["name"])
         singer = stringValue(remote["singer"])
-        albumName = stringValue(remote["albumName"])
-        albumId = stringValue(remote["albumId"])
+        albumName = stringValue(meta["albumName"]).isEmpty ? stringValue(remote["albumName"]) : stringValue(meta["albumName"])
+        albumId = stringValue(meta["albumId"]).isEmpty ? stringValue(remote["albumId"]) : stringValue(meta["albumId"])
         interval = stringValue(remote["interval"])
-        imageURLString = stringValue(remote["img"])
+        imageURLString = stringValue(meta["picUrl"]).isEmpty ? stringValue(remote["img"]) : stringValue(meta["picUrl"])
         if let data = try? JSONSerialization.data(withJSONObject: remote),
            let text = String(data: data, encoding: .utf8) {
             payloadJSON = text
