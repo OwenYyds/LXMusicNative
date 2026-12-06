@@ -11,10 +11,11 @@
 - 导入 LX 自定义音源 `.js`（User API v2，官方 preload 协议）
 - JavaScriptCore 沙箱：网络、MD5/AES/RSA、定时器桥
 - 解析音源 `inited`，显示支持的平台/音质
-- KW（酷我）/ KG（酷狗）搜索、分页
+- KW（酷我）/ KG（酷狗）搜索、分页；切换平台会自动用当前关键词重新搜索
 - 点击歌曲 → 向音源请求 `musicUrl` → AVPlayer 播放
+- 单独的音质设置（128k / 320k / FLAC / Hi-Res）；优先使用所选音质，当前歌曲没有时自动用最高可用音质
 - 后台音频、锁屏/控制中心基础控制、Now Playing
-- 迷你播放条 + 播放页（进度、暂停/继续、停止）
+- 全屏播放页（下拉/按钮收起）+ 迷你播放条
 
 ## 运行
 
@@ -29,6 +30,7 @@
 1. 打开「音源」页 → **导入 LX 音源 (.js)** → 从文件 App 选择你的音源
 2. 等待状态显示“已加载”，确认支持平台包含 KW / KG
 3. 回到「搜索」页，选择酷我/酷狗，输入关键词，点歌播放
+4. 「设置」页可以单独调整音质偏好；播放时会自动匹配，没有对应音质就用当前歌曲的最高音质
 
 > 音源文件包含你的 key，工程里没有内置任何音源；请勿把音源提交到公开仓库。
 
@@ -46,7 +48,7 @@ xcrun simctl launch --terminate-running-process booted com.owen.LXMusicNative
 - `LX_AUTO_SEARCH`：启动后自动搜索
 - `LX_AUTO_PLAY=1`：自动播放第一条结果
 - `LX_AUTO_PLATFORM=kw|kg`
-- `LX_AUTO_QUALITY=128k|320k|flac`
+- `LX_AUTO_QUALITY=128k|320k|flac|flac24bit`（写入音质偏好）
 
 调试日志写入 App 的 `Documents/lx-debug.log`。
 
@@ -73,6 +75,7 @@ SwiftUI Views
 
 - 只做了 KW/KG 搜索；没有歌单、歌词、下载、评论、换源
 - 只支持一个当前音源
+- 音质匹配基于搜索结果声明的音质；极少数字段缺失时会退回 128k
 - 没有做 URL 请求头代理；如果音源返回的地址需要 Referer/Cookie，需要后续加本地代理
 - 音频格式依赖 AVPlayer；常见 mp3/flac 可用，ape 等未验证
 - `Info.plist` 放开了 ATS（任意 HTTP），仅适合个人自签
