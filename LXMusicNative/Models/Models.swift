@@ -1090,3 +1090,40 @@ extension SavedTrack {
         }
     }
 }
+
+// MARK: - Search scopes
+
+enum SearchScope: String, CaseIterable, Identifiable {
+    case songs
+    case playlists
+    case artists
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .songs: return "单曲"
+        case .playlists: return "歌单"
+        case .artists: return "歌手"
+        }
+    }
+}
+
+struct PlaylistResult: Identifiable, Hashable {
+    let id: String
+    let name: String
+    let author: String
+    let coverURL: URL?
+    let trackCount: Int
+    let platform: MusicPlatform
+    let rawID: String
+}
+
+struct ArtistResult: Identifiable {
+    let id: String
+    let name: String
+    let imageURL: URL?
+    let songCount: Int
+    let platform: MusicPlatform
+    let rawID: String
+}
