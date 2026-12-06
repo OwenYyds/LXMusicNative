@@ -197,6 +197,19 @@ GET http://songsearch.kugou.com/song_search_v2?platform=AndroidFilter&keyword=�
 
 ---
 
+## 6.4 多平台搜索 / 排行榜（2026-12-06）
+
+- **搜索平台**：在原有 KW/KG 基础上新增 QQ音乐、网易云、咪咕。QQ 使用 H5 搜索接口，网易云使用公开搜索接口，咪咕使用旧版 search_all 接口。
+- **播放**：QQ音乐用当前音源实测可返回地址并播放；网易云/咪咕是否可播取决于导入音源是否实现对应 source。
+- **排行榜**：搜索页右上角图表按钮进入；覆盖 KW、KG、QQ音乐、网易云。
+  - KW：`kbangserver.kuwo.cn` 榜单接口，实测“飙升榜”100 首。
+  - KG：`mobilecdnbj.kugou.com` 榜单接口，实测 TOP500 100 首。
+  - QQ：`fcg_v8_toplist_cp.fcg`，实测热歌榜 50 首。
+  - 网易云：`api/playlist/detail`，实测热歌榜 200 首。
+- 排行榜歌曲可播放、下载、加入歌单；播放/下载使用当前导入音源。
+
+---
+
 ## 7. 已知限制
 
 - 只实现 KW/KG 搜索；播放依赖音源。

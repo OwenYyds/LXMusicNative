@@ -19,6 +19,7 @@ struct SearchView: View {
     @State private var errorMessage: String?
     @State private var searchToken = UUID()
     @State private var trackForPlaylist: MusicTrack?
+    @State private var showCharts = false
 
     private var preferredQuality: AudioQuality {
         AudioQuality(rawValue: preferredQualityRaw) ?? .k128
@@ -40,7 +41,7 @@ struct SearchView: View {
                     ContentUnavailableView(
                         "搜索音乐",
                         systemImage: "music.note",
-                        description: Text("输入歌曲、歌手或专辑，优先使用 KW / KG")
+                        description: Text("输入歌曲、歌手或专辑，支持 KW / KG / QQ / 网易云 / 咪咕")
                     )
                 } else {
                     List {
@@ -78,6 +79,15 @@ struct SearchView: View {
                 }
             }
             .navigationTitle("音乐搜索")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showCharts = true
+                    } label: {
+                        Image(systemName: "chart.bar.fill")
+                    }
+                }
+            }
             .searchable(text: $keyword, prompt: "歌曲、歌手或专辑")
             .onSubmit(of: .search) {
                 Task { await search(reset: true) }
@@ -100,6 +110,9 @@ struct SearchView: View {
                 if let qualityValue = ProcessInfo.processInfo.environment["LX_AUTO_QUALITY"],
                    let autoQuality = AudioQuality(rawValue: qualityValue) {
                     preferredQualityRaw = autoQuality.rawValue
+                }
+                if ProcessInfo.processInfo.environment["LX_AUTO_OPEN_CHARTS"] == "1" {
+                    showCharts = true
                 }
                 if results.isEmpty,
                    let text = ProcessInfo.processInfo.environment["LX_AUTO_SEARCH"],
@@ -141,6 +154,14 @@ struct SearchView: View {
             }
             .sheet(item: $trackForPlaylist) { track in
                 AddToPlaylistView(track: track)
+                    .environmentObject(playlists)
+            }
+            .sheet(isPresented: $showCharts) {
+                ChartsView()
+                    .environmentObject(player)
+                    .environmentObject(coordinator)
+                    .environmentObject(downloads)
+                    .environmentObject(sources)
                     .environmentObject(playlists)
             }
             .alert("下载失败", isPresented: Binding(
