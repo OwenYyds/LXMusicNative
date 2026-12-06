@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 struct SourcesView: View {
     @EnvironmentObject private var sources: SourceManager
     @State private var showImporter = false
+    @State private var sourceURL = ""
     @State private var localError: String?
     @State private var showRemoveConfirm = false
 
@@ -72,6 +73,27 @@ struct SourcesView: View {
                     }
                 }
 
+                Section {
+                    TextField("https://…/lxmusic?key=…", text: $sourceURL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                        .font(.callout.monospaced())
+                    Button {
+                        Task {
+                            await sources.importScript(fromRemote: sourceURL)
+                            sourceURL = ""
+                        }
+                    } label: {
+                        Label("从链接导入/更换音源", systemImage: "link")
+                    }
+                    .disabled(!isValidSourceURL || sources.isLoading)
+                } header: {
+                    Text("通过链接导入")
+                } footer: {
+                    Text("链接和 key 只保存在本机 App 容器，不会写入工程。导入新音源会自动替换当前音源。")
+                }
+
                 Section("说明") {
                     Text("音源只在本地 JavaScriptCore 中运行，仅暴露网络、MD5/AES/RSA 和定时器桥。请只导入你信任、并拥有合法使用权的脚本。")
                         .font(.footnote)
@@ -112,5 +134,11 @@ struct SourcesView: View {
                 Text(sources.errorMessage ?? localError ?? "")
             }
         }
+    }
+
+    private var isValidSourceURL: Bool {
+        guard let url = URL(string: sourceURL.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let scheme = url.scheme?.lowercased() else { return false }
+        return scheme == "http" || scheme == "https"
     }
 }

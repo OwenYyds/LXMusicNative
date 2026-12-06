@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct MiniPlayerBar: View {
     @EnvironmentObject private var player: PlayerEngine
@@ -7,7 +8,7 @@ struct MiniPlayerBar: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            cover
+            TrackCover(track: track, size: 40, cornerRadius: 7)
             VStack(alignment: .leading, spacing: 2) {
                 Text(track.name)
                     .font(.subheadline.weight(.medium))
@@ -42,33 +43,12 @@ struct MiniPlayerBar: View {
         .onTapGesture { showPlayer = true }
     }
 
-    @ViewBuilder
-    private var cover: some View {
-        if let url = track.imageURL {
-            AsyncImage(url: url) { image in
-                image.resizable().scaledToFill()
-            } placeholder: {
-                placeholder
-            }
-            .frame(width: 40, height: 40)
-            .clipShape(RoundedRectangle(cornerRadius: 7))
-        } else {
-            placeholder
-                .frame(width: 40, height: 40)
-                .clipShape(RoundedRectangle(cornerRadius: 7))
-        }
-    }
-
-    private var placeholder: some View {
-        ZStack {
-            Color.secondary.opacity(0.15)
-            Image(systemName: "music.note").foregroundStyle(.secondary)
-        }
-    }
 }
 
 struct PlayerView: View {
     @EnvironmentObject private var player: PlayerEngine
+    @EnvironmentObject private var sources: SourceManager
+    @EnvironmentObject private var downloads: DownloadManager
     @Environment(\.dismiss) private var dismiss
     @GestureState private var dragOffset: CGFloat = 0
 
@@ -78,7 +58,8 @@ struct PlayerView: View {
             VStack(spacing: 0) {
                 header
                 Spacer(minLength: 12)
-                cover
+                TrackCover(track: player.current ?? placeholderTrack, size: 292, cornerRadius: 26)
+                    .shadow(color: .black.opacity(0.20), radius: 28, y: 14)
                 Spacer(minLength: 18)
                 titleBlock
                 qualityLabel
@@ -107,6 +88,14 @@ struct PlayerView: View {
                 }
         )
         .statusBarHidden(false)
+        .alert("下载失败", isPresented: Binding(
+            get: { downloads.errorMessage != nil },
+            set: { if !$0 { downloads.dismissError() } }
+        )) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(downloads.errorMessage ?? "")
+        }
     }
 
     private var background: some View {
@@ -136,37 +125,35 @@ struct PlayerView: View {
             Text("正在播放")
                 .font(.headline)
             Spacer()
-            Color.clear
-                .frame(width: 38, height: 38)
+            downloadButton
         }
         .buttonStyle(.plain)
     }
 
     @ViewBuilder
-    private var cover: some View {
-        if let url = player.current?.imageURL {
-            AsyncImage(url: url) { image in
-                image.resizable().scaledToFill()
-            } placeholder: {
-                placeholder
+    private var downloadButton: some View {
+        if let track = player.current {
+            Button {
+                Task { await downloads.download(track: track, source: sources) }
+            } label: {
+                Group {
+                    if downloads.isDownloading(track) {
+                        ProgressView()
+                    } else if downloads.isDownloaded(track) {
+                        Image(systemName: "arrow.down.circle.fill")
+                            .foregroundStyle(.green)
+                    } else {
+                        Image(systemName: "arrow.down.circle")
+                    }
+                }
+                .font(.headline)
+                .frame(width: 38, height: 38)
+                .background(.ultraThinMaterial, in: Circle())
             }
-            .frame(width: 292, height: 292)
-            .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-            .shadow(color: .black.opacity(0.20), radius: 28, y: 14)
+            .disabled(downloads.isDownloading(track) || downloads.isDownloaded(track))
         } else {
-            placeholder
-                .frame(width: 292, height: 292)
-                .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-                .shadow(color: .black.opacity(0.20), radius: 28, y: 14)
-        }
-    }
-
-    private var placeholder: some View {
-        ZStack {
-            LinearGradient(colors: [.accentColor.opacity(0.6), .blue.opacity(0.25)], startPoint: .topLeading, endPoint: .bottomTrailing)
-            Image(systemName: "music.note")
-                .font(.system(size: 84, weight: .light))
-                .foregroundStyle(.white.opacity(0.9))
+            Color.clear
+                .frame(width: 38, height: 38)
         }
     }
 
@@ -250,5 +237,73 @@ struct PlayerView: View {
         guard seconds.isFinite, seconds > 0 else { return "00:00" }
         let total = Int(seconds.rounded())
         return String(format: "%02d:%02d", total / 60, total % 60)
+    }
+}
+
+
+private extension PlayerView {
+    var placeholderTrack: MusicTrack {
+        MusicTrack(
+            platform: .kw,
+            songmid: "placeholder",
+            name: "",
+            singer: "",
+            albumName: "",
+            albumId: "",
+            interval: "00:00",
+            imageURL: nil,
+            payload: [:]
+        )
+    }
+}
+
+struct TrackCover: View {
+    let track: MusicTrack
+    let size: CGFloat
+    var cornerRadius: CGFloat = 10
+
+    @State private var fetchedURL: URL?
+
+    private var displayURL: URL? {
+        track.imageURL ?? fetchedURL
+    }
+
+    var body: some View {
+        Group {
+            if let local = track.localCoverURL, let image = UIImage(contentsOfFile: local.path) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else if let url = displayURL {
+                AsyncImage(url: url) { image in
+                    image.resizable().scaledToFill()
+                } placeholder: {
+                    placeholder
+                }
+            } else {
+                placeholder
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .task(id: track.id) {
+            guard track.localCoverURL == nil, track.imageURL == nil, track.platform == .kw else { return }
+            if let url = await CoverService.shared.coverURL(for: track) {
+                fetchedURL = url
+            }
+        }
+    }
+
+    private var placeholder: some View {
+        ZStack {
+            LinearGradient(
+                colors: [Color.accentColor.opacity(0.45), Color.secondary.opacity(0.12)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            Image(systemName: "music.note")
+                .font(.system(size: max(16, size * 0.28), weight: .light))
+                .foregroundStyle(.white.opacity(0.9))
+        }
     }
 }

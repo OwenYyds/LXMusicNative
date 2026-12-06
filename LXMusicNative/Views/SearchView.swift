@@ -3,6 +3,7 @@ import SwiftUI
 struct SearchView: View {
     @EnvironmentObject private var player: PlayerEngine
     @EnvironmentObject private var sources: SourceManager
+    @EnvironmentObject private var downloads: DownloadManager
 
     @AppStorage("lx.preferredQuality") private var preferredQualityRaw = AudioQuality.k128.rawValue
     @State private var keyword = ""
@@ -115,6 +116,11 @@ struct SearchView: View {
                         try? await Task.sleep(nanoseconds: 2_000_000_000)
                         platform = platform == .kw ? .kg : .kw
                     }
+                    if ProcessInfo.processInfo.environment["LX_AUTO_DOWNLOAD"] == "1",
+                       let first = results.first {
+                        await sources.reloadIfNeeded()
+                        await downloads.download(track: first, source: sources)
+                    }
                 }
                 #endif
             }
@@ -126,13 +132,21 @@ struct SearchView: View {
             } message: {
                 Text(errorMessage ?? "")
             }
+            .alert("下载失败", isPresented: Binding(
+                get: { downloads.errorMessage != nil },
+                set: { if !$0 { downloads.dismissError() } }
+            )) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text(downloads.errorMessage ?? "")
+            }
         }
     }
 
     @ViewBuilder
     private func trackRow(_ track: MusicTrack) -> some View {
         HStack(spacing: 12) {
-            cover(track)
+            TrackCover(track: track, size: 52, cornerRadius: 8)
             VStack(alignment: .leading, spacing: 4) {
                 Text(track.name)
                     .font(.body)
@@ -150,27 +164,10 @@ struct SearchView: View {
                 .foregroundStyle(.tertiary)
             }
             Spacer()
-            Button {
-                if player.current?.id == track.id {
-                    player.toggle()
-                } else {
-                    Task { await play(track) }
-                }
-            } label: {
-                if playingID == track.id {
-                    ProgressView()
-                        .frame(width: 30, height: 30)
-                } else if player.current?.id == track.id && player.isPlaying {
-                    Image(systemName: "pause.circle.fill")
-                        .font(.title2)
-                        .frame(width: 30, height: 30)
-                } else {
-                    Image(systemName: "play.circle.fill")
-                        .font(.title2)
-                        .frame(width: 30, height: 30)
-                }
+            HStack(spacing: 12) {
+                downloadButton(track)
+                playButton(track)
             }
-            .buttonStyle(.plain)
         }
         .contentShape(Rectangle())
         .onTapGesture {
@@ -179,31 +176,6 @@ struct SearchView: View {
             } else {
                 Task { await play(track) }
             }
-        }
-    }
-
-    @ViewBuilder
-    private func cover(_ track: MusicTrack) -> some View {
-        if let url = track.imageURL {
-            AsyncImage(url: url) { image in
-                image.resizable().scaledToFill()
-            } placeholder: {
-                placeholderCover
-            }
-            .frame(width: 52, height: 52)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-        } else {
-            placeholderCover
-                .frame(width: 52, height: 52)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-        }
-    }
-
-    private var placeholderCover: some View {
-        ZStack {
-            LinearGradient(colors: [.secondary.opacity(0.25), .secondary.opacity(0.08)], startPoint: .topLeading, endPoint: .bottomTrailing)
-            Image(systemName: "music.note")
-                .foregroundStyle(.secondary)
         }
     }
 
@@ -228,6 +200,8 @@ struct SearchView: View {
                 results.append(contentsOf: items)
             }
             hasMore = !items.isEmpty
+            let snapshot = results
+            Task { await enrichCovers(snapshot, token: token) }
         } catch {
             guard searchToken == token else { return }
             errorMessage = error.localizedDescription
@@ -256,6 +230,72 @@ struct SearchView: View {
             errorMessage = error.localizedDescription
             page = max(1, page - 1)
             hasMore = false
+        }
+    }
+
+    @ViewBuilder
+    private func downloadButton(_ track: MusicTrack) -> some View {
+        Button {
+            Task { await downloads.download(track: track, source: sources) }
+        } label: {
+            if downloads.isDownloading(track) {
+                ProgressView()
+                    .frame(width: 24, height: 24)
+            } else if downloads.isDownloaded(track) {
+                Image(systemName: "arrow.down.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(.green)
+                    .frame(width: 24, height: 24)
+            } else {
+                Image(systemName: "arrow.down.circle")
+                    .font(.title3)
+                    .frame(width: 24, height: 24)
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(downloads.isDownloading(track) || downloads.isDownloaded(track))
+    }
+
+    @ViewBuilder
+    private func playButton(_ track: MusicTrack) -> some View {
+        Button {
+            if player.current?.id == track.id {
+                player.toggle()
+            } else {
+                Task { await play(track) }
+            }
+        } label: {
+            if playingID == track.id {
+                ProgressView()
+                    .frame(width: 30, height: 30)
+            } else if player.current?.id == track.id && player.isPlaying {
+                Image(systemName: "pause.circle.fill")
+                    .font(.title2)
+                    .frame(width: 30, height: 30)
+            } else {
+                Image(systemName: "play.circle.fill")
+                    .font(.title2)
+                    .frame(width: 30, height: 30)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func enrichCovers(_ items: [MusicTrack], token: UUID) async {
+        await withTaskGroup(of: (Int, URL?).self) { group in
+            for (index, track) in items.enumerated() where track.imageURL == nil {
+                group.addTask {
+                    (index, await CoverService.shared.coverURL(for: track))
+                }
+            }
+            for await (index, url) in group {
+                guard let url,
+                      searchToken == token,
+                      index < results.count,
+                      index < items.count,
+                      results[index].id == items[index].id else { continue }
+                results[index].imageURL = url
+            }
         }
     }
 

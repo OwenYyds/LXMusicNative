@@ -159,6 +159,11 @@ struct SearchService {
             let interval = Self.formatTime(seconds)
             let hash = stringValue(item["FileHash"]).uppercased()
             let quality = Self.parseKGQuality(item)
+            var imageText = stringValue(item["Image"]).replacingOccurrences(of: "{size}", with: "500")
+            if imageText.hasPrefix("http://") {
+                imageText = "https://" + String(imageText.dropFirst(7))
+            }
+            let imageURL = URL(string: imageText)
             var payload: [String: Any] = [
                 "source": "kg",
                 "songmid": songmid,
@@ -167,7 +172,7 @@ struct SearchService {
                 "albumName": albumName,
                 "albumId": albumId,
                 "interval": interval,
-                "img": stringValue(item["Image"]),
+                "img": imageText,
                 "hash": hash,
                 "albumAudioId": stringValue(item["MixSongID"]),
                 "types": quality.types,
@@ -177,7 +182,6 @@ struct SearchService {
             if let image = payload["img"] as? String, image.isEmpty {
                 payload["img"] = ""
             }
-            let imageURL = URL(string: stringValue(item["Image"]))
             return MusicTrack(
                 platform: .kg,
                 songmid: songmid,
@@ -235,5 +239,58 @@ struct SearchService {
             return String(format: "%02d:%02d:%02d", hours, minutes, secs)
         }
         return String(format: "%02d:%02d", minutes, secs)
+    }
+}
+
+
+@MainActor
+final class CoverService {
+    static let shared = CoverService()
+
+    private var cache: [String: URL] = [:]
+    private var failed: Set<String> = []
+    private let session: URLSession
+
+    private init() {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 10
+        configuration.timeoutIntervalForResource = 15
+        session = URLSession(configuration: configuration)
+    }
+
+    /// KW 搜索结果没有封面字段，需要通过 rid 换取图片地址；KG 已在结果里。
+    func coverURL(for track: MusicTrack) async -> URL? {
+        if track.platform == .kg {
+            return track.imageURL
+        }
+        if let cached = cache[track.id] { return cached }
+        if failed.contains(track.id) { return nil }
+        var components = URLComponents(string: "http://artistpicserver.kuwo.cn/pic.web")
+        components?.queryItems = [
+            URLQueryItem(name: "corp", value: "kuwo"),
+            URLQueryItem(name: "type", value: "rid_pic"),
+            URLQueryItem(name: "pictype", value: "500"),
+            URLQueryItem(name: "size", value: "500"),
+            URLQueryItem(name: "rid", value: track.songmid),
+        ]
+        guard let url = components?.url else { return nil }
+        do {
+            let (data, response) = try await session.data(from: url)
+            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                  let text = String(data: data, encoding: .utf8) else {
+                failed.insert(track.id)
+                return nil
+            }
+            let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard value.hasPrefix("http"), let imageURL = URL(string: value) else {
+                failed.insert(track.id)
+                return nil
+            }
+            cache[track.id] = imageURL
+            return imageURL
+        } catch {
+            failed.insert(track.id)
+            return nil
+        }
     }
 }
