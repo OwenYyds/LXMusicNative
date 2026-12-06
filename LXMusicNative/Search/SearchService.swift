@@ -786,3 +786,314 @@ final class ChartService {
         return data
     }
 }
+
+// MARK: - Playlist / artist scoped search
+
+extension SearchService {
+    func searchPlaylists(platform: MusicPlatform, keyword: String, page: Int, limit: Int = 30) async throws -> [PlaylistResult] {
+        switch platform {
+        case .kw:
+            var components = URLComponents(string: "http://search.kuwo.cn/r.s")
+            components?.queryItems = [
+                URLQueryItem(name: "client", value: "kt"), URLQueryItem(name: "all", value: keyword),
+                URLQueryItem(name: "pn", value: String(max(0, page - 1))), URLQueryItem(name: "rn", value: String(limit)),
+                URLQueryItem(name: "uid", value: "794762570"), URLQueryItem(name: "ver", value: "kwplayer_ar_9.2.2.1"),
+                URLQueryItem(name: "vipver", value: "1"), URLQueryItem(name: "show_copyright_off", value: "1"),
+                URLQueryItem(name: "newver", value: "1"), URLQueryItem(name: "ft", value: "playlist"),
+                URLQueryItem(name: "cluster", value: "0"), URLQueryItem(name: "strategy", value: "2012"),
+                URLQueryItem(name: "encoding", value: "utf8"), URLQueryItem(name: "rformat", value: "json"),
+                URLQueryItem(name: "mobi", value: "1"),
+            ]
+            guard let url = components?.url else { throw AppError.message("酷我歌单搜索地址无效") }
+            let data = try await request(url)
+            guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let list = root["abslist"] as? [[String: Any]] else { throw AppError.message("酷我歌单搜索返回格式不正确") }
+            return list.compactMap { item in
+                let rawID = stringValue(item["DC_TARGETID"])
+                let name = stringValue(item["name"])
+                guard !rawID.isEmpty, !name.isEmpty else { return nil }
+                let cover = stringValue(item["hts_pic"]).isEmpty ? stringValue(item["pic"]) : stringValue(item["hts_pic"])
+                return PlaylistResult(
+                    id: "kw_pl_\(rawID)", name: name, author: stringValue(item["nickname"]),
+                    coverURL: URL(string: cover), trackCount: intValue(item["songnum"]),
+                    platform: .kw, rawID: rawID
+                )
+            }
+        case .kg:
+            var components = URLComponents(string: "http://mobilecdnbj.kugou.com/api/v3/search/special")
+            components?.queryItems = [
+                URLQueryItem(name: "keyword", value: keyword), URLQueryItem(name: "page", value: String(page)),
+                URLQueryItem(name: "pagesize", value: String(limit)), URLQueryItem(name: "showtype", value: "1"),
+                URLQueryItem(name: "filter", value: "10"),
+            ]
+            guard let url = components?.url else { throw AppError.message("酷狗歌单搜索地址无效") }
+            let data = try await request(url)
+            guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let payload = root["data"] as? [String: Any],
+                  let list = payload["info"] as? [[String: Any]] else { throw AppError.message("酷狗歌单搜索返回格式不正确") }
+            return list.compactMap { item in
+                let rawID = stringValue(item["specialid"])
+                let name = stringValue(item["specialname"])
+                guard !rawID.isEmpty, !name.isEmpty else { return nil }
+                var cover = stringValue(item["imgurl"]).replacingOccurrences(of: "{size}", with: "500")
+                if cover.hasPrefix("http://") { cover = "https://" + String(cover.dropFirst(7)) }
+                return PlaylistResult(
+                    id: "kg_pl_\(rawID)", name: name, author: stringValue(item["nickname"]),
+                    coverURL: URL(string: cover), trackCount: intValue(item["songcount"]),
+                    platform: .kg, rawID: rawID
+                )
+            }
+        case .wy:
+            var components = URLComponents(string: "https://music.163.com/api/search/get/web")
+            components?.queryItems = [
+                URLQueryItem(name: "s", value: keyword), URLQueryItem(name: "type", value: "1000"),
+                URLQueryItem(name: "offset", value: String((page - 1) * limit)),
+                URLQueryItem(name: "limit", value: String(limit)), URLQueryItem(name: "total", value: "true"),
+            ]
+            guard let url = components?.url else { throw AppError.message("网易云歌单搜索地址无效") }
+            let data = try await request(url, headers: ["Referer": "https://music.163.com/"])
+            guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let result = root["result"] as? [String: Any],
+                  let list = result["playlists"] as? [[String: Any]] else { throw AppError.message("网易云歌单搜索返回格式不正确") }
+            return list.compactMap { item in
+                let rawID = stringValue(item["id"])
+                let name = stringValue(item["name"])
+                guard !rawID.isEmpty, !name.isEmpty else { return nil }
+                let creator = item["creator"] as? [String: Any] ?? [:]
+                return PlaylistResult(
+                    id: "wy_pl_\(rawID)", name: name, author: stringValue(creator["nickname"]),
+                    coverURL: URL(string: stringValue(item["coverImgUrl"])),
+                    trackCount: intValue(item["trackCount"]), platform: .wy, rawID: rawID
+                )
+            }
+        case .tx:
+            var components = URLComponents(string: "http://c.y.qq.com/soso/fcgi-bin/client_music_search_songlist")
+            components?.queryItems = [
+                URLQueryItem(name: "page_no", value: String(page - 1)),
+                URLQueryItem(name: "num_per_page", value: String(limit)),
+                URLQueryItem(name: "format", value: "json"), URLQueryItem(name: "query", value: keyword),
+                URLQueryItem(name: "remoteplace", value: "txt.yqq.playlist"),
+                URLQueryItem(name: "inCharset", value: "utf8"), URLQueryItem(name: "outCharset", value: "utf-8"),
+            ]
+            guard let url = components?.url else { throw AppError.message("QQ歌单搜索地址无效") }
+            let data = try await request(url, headers: [
+                "Referer": "http://y.qq.com/portal/search.html",
+                "User-Agent": "Mozilla/5.0 (compatible; MSIE 9.0; Windows NT 6.1; WOW64; Trident/5.0)",
+            ])
+            guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let payload = root["data"] as? [String: Any],
+                  let list = payload["list"] as? [[String: Any]] else { throw AppError.message("QQ歌单搜索返回格式不正确") }
+            return list.compactMap { item in
+                let rawID = stringValue(item["dissid"])
+                let name = stringValue(item["dissname"])
+                guard !rawID.isEmpty, !name.isEmpty else { return nil }
+                let creator = item["creator"] as? [String: Any] ?? [:]
+                return PlaylistResult(
+                    id: "tx_pl_\(rawID)", name: name, author: stringValue(creator["name"]),
+                    coverURL: URL(string: stringValue(item["imgurl"])),
+                    trackCount: intValue(item["song_count"]), platform: .tx, rawID: rawID
+                )
+            }
+        case .mg:
+            throw AppError.message("咪咕暂不支持歌单搜索")
+        }
+    }
+
+    func searchArtists(platform: MusicPlatform, keyword: String, page: Int, limit: Int = 30) async throws -> [ArtistResult] {
+        switch platform {
+        case .kw:
+            var components = URLComponents(string: "http://search.kuwo.cn/r.s")
+            components?.queryItems = [
+                URLQueryItem(name: "client", value: "kt"), URLQueryItem(name: "all", value: keyword),
+                URLQueryItem(name: "pn", value: String(max(0, page - 1))), URLQueryItem(name: "rn", value: String(limit)),
+                URLQueryItem(name: "uid", value: "794762570"), URLQueryItem(name: "ver", value: "kwplayer_ar_9.2.2.1"),
+                URLQueryItem(name: "vipver", value: "1"), URLQueryItem(name: "show_copyright_off", value: "1"),
+                URLQueryItem(name: "newver", value: "1"), URLQueryItem(name: "ft", value: "artist"),
+                URLQueryItem(name: "cluster", value: "0"), URLQueryItem(name: "strategy", value: "2012"),
+                URLQueryItem(name: "encoding", value: "utf8"), URLQueryItem(name: "rformat", value: "json"),
+                URLQueryItem(name: "mobi", value: "1"),
+            ]
+            guard let url = components?.url else { throw AppError.message("酷我歌手搜索地址无效") }
+            let data = try await request(url)
+            guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let list = root["abslist"] as? [[String: Any]] else { throw AppError.message("酷我歌手搜索返回格式不正确") }
+            let base = stringValue(root["BASEPICPATH"])
+            return list.compactMap { item in
+                let rawID = stringValue(item["ARTISTID"])
+                let name = stringValue(item["ARTIST"])
+                guard !rawID.isEmpty, !name.isEmpty else { return nil }
+                var pic = stringValue(item["hts_PICPATH"])
+                if pic.isEmpty { pic = base + stringValue(item["PICPATH"]) }
+                return ArtistResult(
+                    id: "kw_ar_\(rawID)", name: name, imageURL: URL(string: pic),
+                    songCount: intValue(item["SONGNUM"]), platform: .kw, rawID: rawID
+                )
+            }
+        case .kg:
+            var components = URLComponents(string: "http://mobilecdnbj.kugou.com/api/v3/search/singer")
+            components?.queryItems = [
+                URLQueryItem(name: "keyword", value: keyword), URLQueryItem(name: "page", value: String(page)),
+                URLQueryItem(name: "pagesize", value: String(limit)),
+            ]
+            guard let url = components?.url else { throw AppError.message("酷狗歌手搜索地址无效") }
+            let data = try await request(url)
+            guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let list = root["data"] as? [[String: Any]] else { throw AppError.message("酷狗歌手搜索返回格式不正确") }
+            return list.compactMap { item in
+                let rawID = stringValue(item["singerid"])
+                let name = stringValue(item["singername"])
+                guard !rawID.isEmpty, !name.isEmpty else { return nil }
+                return ArtistResult(id: "kg_ar_\(rawID)", name: name, imageURL: nil,
+                                    songCount: 0, platform: .kg, rawID: rawID)
+            }
+        case .wy:
+            var components = URLComponents(string: "https://music.163.com/api/search/get/web")
+            components?.queryItems = [
+                URLQueryItem(name: "s", value: keyword), URLQueryItem(name: "type", value: "100"),
+                URLQueryItem(name: "offset", value: String((page - 1) * limit)),
+                URLQueryItem(name: "limit", value: String(limit)), URLQueryItem(name: "total", value: "true"),
+            ]
+            guard let url = components?.url else { throw AppError.message("网易云歌手搜索地址无效") }
+            let data = try await request(url, headers: ["Referer": "https://music.163.com/"])
+            guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let result = root["result"] as? [String: Any],
+                  let list = result["artists"] as? [[String: Any]] else { throw AppError.message("网易云歌手搜索返回格式不正确") }
+            return list.compactMap { item in
+                let rawID = stringValue(item["id"])
+                let name = stringValue(item["name"])
+                guard !rawID.isEmpty, !name.isEmpty else { return nil }
+                return ArtistResult(
+                    id: "wy_ar_\(rawID)", name: name, imageURL: URL(string: stringValue(item["picUrl"])),
+                    songCount: intValue(item["musicSize"]), platform: .wy, rawID: rawID
+                )
+            }
+        case .tx, .mg:
+            throw AppError.message("\(platform.title) 暂不支持歌手搜索")
+        }
+    }
+
+    func playlistSongs(_ playlist: PlaylistResult, limit: Int = 100) async throws -> [MusicTrack] {
+        switch playlist.platform {
+        case .kw:
+            var components = URLComponents(string: "http://nplserver.kuwo.cn/pl.svc")
+            components?.queryItems = [
+                URLQueryItem(name: "op", value: "getlistinfo"), URLQueryItem(name: "pid", value: playlist.rawID),
+                URLQueryItem(name: "pn", value: "0"), URLQueryItem(name: "rn", value: String(limit)),
+                URLQueryItem(name: "encode", value: "utf8"), URLQueryItem(name: "keyset", value: "pl2012"),
+                URLQueryItem(name: "identity", value: "kuwo"), URLQueryItem(name: "pcmp4", value: "1"),
+                URLQueryItem(name: "vipver", value: "MUSIC_9.0.5.0_W1"), URLQueryItem(name: "newver", value: "1"),
+            ]
+            guard let url = components?.url else { throw AppError.message("歌单地址无效") }
+            let data = try await request(url)
+            guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let list = root["musiclist"] as? [[String: Any]] else { throw AppError.message("歌单返回格式不正确") }
+            return list.compactMap { item in
+                let songmid = stringValue(item["id"])
+                let name = stringValue(item["name"])
+                guard !songmid.isEmpty, !name.isEmpty else { return nil }
+                let quality = Self.parseKWQuality(stringValue(item["n_minfo"]))
+                return makeTrack(
+                    platform: .kw, songmid: songmid, name: name,
+                    singer: stringValue(item["artist"]).replacingOccurrences(of: "&", with: "、"),
+                    albumName: stringValue(item["album"]), albumId: stringValue(item["albumid"]),
+                    interval: Self.formatTime(intValue(item["duration"])),
+                    imageURL: URL(string: stringValue(item["pic"])),
+                    types: quality.types, details: quality.details, extra: [:]
+                )
+            }
+        case .kg:
+            var components = URLComponents(string: "http://mobilecdnbj.kugou.com/api/v3/special/song")
+            components?.queryItems = [
+                URLQueryItem(name: "specialid", value: playlist.rawID), URLQueryItem(name: "page", value: "1"),
+                URLQueryItem(name: "pagesize", value: String(limit)), URLQueryItem(name: "version", value: "9108"),
+                URLQueryItem(name: "plat", value: "0"), URLQueryItem(name: "area_code", value: "1"),
+                URLQueryItem(name: "with_res_tag", value: "0"),
+            ]
+            guard let url = components?.url else { throw AppError.message("歌单地址无效") }
+            let data = try await request(url)
+            guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let payload = root["data"] as? [String: Any],
+                  let list = payload["info"] as? [[String: Any]] else { throw AppError.message("歌单返回格式不正确") }
+            return list.compactMap { item in
+                let songmid = stringValue(item["audio_id"])
+                let name = stringValue(item["songname"])
+                guard !songmid.isEmpty, !name.isEmpty else { return nil }
+                let singers = (item["authors"] as? [[String: Any]] ?? []).compactMap { $0["author_name"] as? String }
+                let singer = singers.isEmpty ? stringValue(item["author_name"]) : singers.joined(separator: "、")
+                let quality = Self.parseKGQuality(item)
+                var imageText = stringValue(item["img"]).replacingOccurrences(of: "{size}", with: "500")
+                if imageText.hasPrefix("http://") { imageText = "https://" + String(imageText.dropFirst(7)) }
+                return makeTrack(
+                    platform: .kg, songmid: songmid, name: name, singer: singer,
+                    albumName: stringValue(item["album_name"]), albumId: stringValue(item["album_id"]),
+                    interval: Self.formatTime(intValue(item["duration"])),
+                    imageURL: URL(string: imageText), types: quality.types, details: quality.details,
+                    extra: ["hash": stringValue(item["hash"]), "albumAudioId": stringValue(item["album_audio_id"])]
+                )
+            }
+        case .wy:
+            var components = URLComponents(string: "https://music.163.com/api/playlist/detail")
+            components?.queryItems = [URLQueryItem(name: "id", value: playlist.rawID)]
+            guard let url = components?.url else { throw AppError.message("歌单地址无效") }
+            let data = try await request(url, headers: ["Referer": "https://music.163.com/"])
+            guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let result = root["result"] as? [String: Any],
+                  let list = result["tracks"] as? [[String: Any]] else { throw AppError.message("歌单返回格式不正确") }
+            return list.compactMap { item in
+                let songmid = stringValue(item["id"])
+                let name = stringValue(item["name"])
+                guard !songmid.isEmpty, !name.isEmpty else { return nil }
+                let singers = (item["artists"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
+                let album = item["album"] as? [String: Any] ?? [:]
+                let types = qualityTypes(sizes: [("128k", 0), ("320k", 0), ("flac", 0)])
+                return makeTrack(
+                    platform: .wy, songmid: songmid, name: name,
+                    singer: singers.joined(separator: "、"),
+                    albumName: stringValue(album["name"]), albumId: stringValue(album["id"]),
+                    interval: Self.formatTime(intValue(item["duration"]) / 1000),
+                    imageURL: URL(string: stringValue(album["picUrl"])),
+                    types: types.types, details: types.details,
+                    extra: ["copyrightId": item["copyrightId"] ?? ""]
+                )
+            }
+        case .tx:
+            var components = URLComponents(string: "https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg")
+            components?.queryItems = [
+                URLQueryItem(name: "type", value: "1"), URLQueryItem(name: "json", value: "1"),
+                URLQueryItem(name: "utf8", value: "1"), URLQueryItem(name: "onlysong", value: "0"),
+                URLQueryItem(name: "new_format", value: "1"), URLQueryItem(name: "disstid", value: playlist.rawID),
+                URLQueryItem(name: "loginUin", value: "0"), URLQueryItem(name: "hostUin", value: "0"),
+                URLQueryItem(name: "format", value: "json"), URLQueryItem(name: "inCharset", value: "utf8"),
+                URLQueryItem(name: "outCharset", value: "utf-8"), URLQueryItem(name: "notice", value: "0"),
+                URLQueryItem(name: "platform", value: "yqq.json"), URLQueryItem(name: "needNewCode", value: "0"),
+            ]
+            guard let url = components?.url else { throw AppError.message("歌单地址无效") }
+            let data = try await request(url, headers: ["Referer": "https://y.qq.com/"])
+            guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let cdlist = root["cdlist"] as? [[String: Any]],
+                  let list = cdlist.first?["songlist"] as? [[String: Any]] else { throw AppError.message("歌单返回格式不正确") }
+            return list.compactMap { item in
+                let songmid = stringValue(item["songmid"])
+                let name = stringValue(item["songname"])
+                guard !songmid.isEmpty, !name.isEmpty else { return nil }
+                let singers = (item["singer"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
+                let albumId = stringValue(item["albummid"])
+                let types = qualityTypes(sizes: [
+                    ("128k", intValue(item["size128"])), ("320k", intValue(item["size320"])),
+                    ("flac", intValue(item["sizeflac"])),
+                ])
+                return makeTrack(
+                    platform: .tx, songmid: songmid, name: name,
+                    singer: singers.joined(separator: "、"),
+                    albumName: stringValue(item["albumname"]), albumId: albumId,
+                    interval: Self.formatTime(intValue(item["interval"])),
+                    imageURL: albumId.isEmpty ? nil : URL(string: "https://y.gtimg.cn/music/photo_new/T002R500x500M000\(albumId).jpg"),
+                    types: types.types, details: types.details,
+                    extra: ["songId": item["songid"] ?? songmid, "strMediaMid": songmid, "albumMid": albumId]
+                )
+            }
+        case .mg:
+            throw AppError.message("咪咕暂不支持歌单详情")
+        }
+    }
+}
