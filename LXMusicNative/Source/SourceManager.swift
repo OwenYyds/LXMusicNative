@@ -85,6 +85,7 @@ final class SourceManager: ObservableObject {
         )
         stored = record
         save()
+        MusicURLCache.shared.clear()
         info = nil
         runtime = nil
         if let previous, previous.fileName != fileName {
@@ -124,21 +125,28 @@ final class SourceManager: ObservableObject {
         info = nil
         runtime = nil
         errorMessage = nil
+        MusicURLCache.shared.clear()
         UserDefaults.standard.removeObject(forKey: storageKey)
     }
 
     func musicURL(for track: MusicTrack, quality: AudioQuality) async throws -> String {
-        guard let runtime, let info else {
+        guard let runtime, let info, let stored else {
             throw AppError.message("请先在「音源」页导入 LX 音源")
         }
         guard info.sources[track.platform.rawValue] != nil else {
             throw AppError.message("当前音源不支持 \(track.platform.title)")
         }
-        return try await runtime.musicURL(
+        let cacheKey = "\(stored.id.uuidString)|\(track.platform.rawValue)|\(track.songmid)|\(quality.rawValue)"
+        if let cached = MusicURLCache.shared.value(for: cacheKey) {
+            return cached
+        }
+        let url = try await runtime.musicURL(
             source: track.platform.rawValue,
             musicInfo: track.payload,
             quality: quality.rawValue
         )
+        MusicURLCache.shared.set(url, for: cacheKey)
+        return url
     }
 
     func dismissError() { errorMessage = nil }

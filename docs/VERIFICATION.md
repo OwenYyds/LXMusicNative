@@ -182,6 +182,20 @@ GET http://songsearch.kugou.com/song_search_v2?platform=AndroidFilter&keyword=�
 
 ---
 
+## 6.3 播放列表 / 缓存 / 灵动岛（2026-12-06）
+
+- **播放列表**：搜索结果形成队列；播放页支持上一首/下一首、顺序/随机、队列页。实测顺序下一首从“发如雪”切到“晴天”，两首都返回完整地址。
+- **封面点击**：搜索列表整行/封面区域点击即播放；下载页同样。
+- **播放地址缓存**：`MusicURLCache` 以“音源 ID + 平台 + songmid + 音质”为 key，在当前 App 运行期间复用；设置页可清除，并显示缓存条数。
+- **锁屏封面**：播放时把封面图写入 `MPNowPlayingInfoCenter` 的 `MPMediaItemArtwork`；实测 `[ART] loaded 500x500`。
+- **灵动岛/锁屏**：改为使用系统 Now Playing，不创建额外 Live Activity 小组件。锁屏显示 Apple 官方播放器样式；灵动岛复用 `MPNowPlayingInfoCenter` 的封面。实测封面已加载 500×500。
+- **自定义歌单**：新增「歌单」Tab，支持新建、添加歌曲、歌单详情、队列播放；歌单持久化在 App 容器。
+- **LX 数据同步**：实现 LX 同步服务器 v4 的认证（AES/RSA）、WebSocket + message2call，支持拉取/上传自定义歌单。用本地 LX sync server 实测：上传 1 个歌单，服务器 `remoteListData 1`；清空本机后拉取，歌单和歌曲恢复。
+- **本地文件优先**：播放队列/歌单歌曲时按 id 或平台+songmid 命中下载记录，优先播放本地文件。
+- 工程不包含真实音源链接/key；音源信息只在运行时容器。
+
+---
+
 ## 7. 已知限制
 
 - 只实现 KW/KG 搜索；播放依赖音源。
