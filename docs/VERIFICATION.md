@@ -1,0 +1,180 @@
+# 音源与搜索可行性验证（M0，最终）
+
+- 日期：2026-12-06
+- 输入音源：`ikun-music-source.js`（v3，34,885 字节）
+- 目标：验证在**原生 iOS**方案中，能否加载该音源、用 KW/KG 搜索、拿到可播放的完整地址
+- 结果：**全部通过，骨架已在 iOS 27.2 模拟器跑通整首播放**
+
+---
+
+## 1. 最终结论
+
+| 项目 | 结果 | 证据 |
+|---|---|---|
+| 加载 LX 音源 | **通过** | JSCore + 官方 preload，`inited` 成功，支持 `kw/kg/tx/wy` |
+| KW 搜索 | **通过** | 酷我接口返回真实结果 |
+| KG 搜索 | **通过** | 酷狗接口返回真实结果 |
+| 获取播放地址 | **通过** | 返回酷我/酷狗完整 CDN 地址 |
+| 播放整首 | **通过** | AVPlayer 实测时长 299.28s / 269.79s |
+| iOS 27 原生 | **通过** | Xcode 27.2 + iOS 27.2 模拟器构建、安装、播放 |
+
+**最终结论：你的音源可以在自建原生 iOS App 中正常使用，KW/KG 搜索 + 完整播放都可行。**
+
+---
+
+## 2. 实测记录（Xcode 27.2 / iPhone 17 模拟器 / iOS 27.2）
+
+App 内真实搜索、真实音源、真实 `musicUrl`、真实 AVPlayer：
+
+| 场景 | 音源返回 | AVPlayer 时长 |
+|---|---|---|
+| KW 搜索“周杰伦” → 发如雪 128k | `http://car-er.kuwo.cn/.../M5000027oMO61wWi55.mp3` | **299.28s** |
+| KW 发如雪 flac | `http://car-er.kuwo.cn/.../F0000027oMO61wWi55_1.flac` | **299.26s** |
+| KG 搜索“周杰伦” → 晴天 128k | `http://fsdg360.hw.kugou.com/.../b3a52a7a.../...mp3` | **269.79s** |
+
+调试日志（`Documents/lx-debug.log`）实际输出：
+
+```text
+[SOURCE] loaded ["kg", "kw", "tx", "wy"]
+[URL] 发如雪 [128k] -> http://car-er.kuwo.cn/.../M5000027oMO61wWi55.mp3
+[PLAY] ready duration=299.2848979591837
+
+[URL] 晴天 [128k] -> http://fsdg360.hw.kugou.com/.../b3a52a7a.../...mp3
+[PLAY] ready duration=269.7926530612245
+
+[URL] 发如雪 [flac] -> http://car-er.kuwo.cn/.../F0000027oMO61wWi55_1.flac
+[PLAY] ready duration=299.2587755102041
+```
+
+音源 `inited` 返回：
+
+```json
+{
+  "kw": { "type": "music", "actions": ["musicUrl"], "qualitys": ["128k","320k","flac","flac24bit"] },
+  "kg": { "type": "music", "actions": ["musicUrl"], "qualitys": ["128k","320k","flac","flac24bit"] },
+  "tx": { "type": "music", "actions": ["musicUrl"], "qualitys": ["128k","320k","flac","flac24bit"] },
+  "wy": { "type": "music", "actions": ["musicUrl"], "qualitys": ["128k","320k","flac","flac24bit"] }
+}
+```
+
+---
+
+## 3. 重要更正：之前的“7 秒试听”是探测方式导致的误判
+
+在骨架完成前，曾用最小 `musicInfo`（只传 `songmid`，音质选 `flac`）直接探测音源，得到固定的 7 秒 GitCode 试听，并据此推测“key 被降级/缓存”。
+
+**这个结论是错的。** 原因：
+
+- 音源脚本的 `musicUrl` 不只需要 `songmid`；真实 App 会传入**完整的搜索 `musicInfo`**（名称、歌手、专辑、`types`、`_types`、`hash`、`albumId` 等）。
+- 最小 payload 被音源当成“信息不完整”的请求，服务端返回了统一的试听占位文件。
+- 用完整搜索结果后，KW/KG 的 `128k`、`flac` 都返回完整 CDN 地址，时长与歌曲一致。
+
+**教训：验证音源时必须用 App 真实搜索产生的完整 `musicInfo`，不能用手写的最小对象。**
+
+之前 LX 官方 App 播放完整是正常的；我们的原生 App 现在也能完整播放。
+
+---
+
+## 4. 音源协议验证
+
+使用官方 `user-api-preload.js`（移动版 v2.0.0）在 JavaScriptCore 中运行：
+
+- `lx.on('request', handler)` ✅
+- `lx.send(EVENT_NAMES.inited, …)` ✅
+- `POST /lx/init` 握手 ✅
+- `handler({ source, action: 'musicUrl', info: { type, musicInfo } })` ✅
+- `lx.request` 回调式网络桥 ✅
+- `lx.utils.crypto`（MD5 / AES / RSA）✅
+- `lx.utils.buffer` / `setTimeout` ✅
+
+原生桥实现：
+
+- `URLSession`：支持 method/headers/body/form/timeout，JSON 自动解析
+- MD5：CryptoKit `Insecure.MD5`（先 percent-decode，与官方 iOS 实现一致）
+- AES：CommonCrypto `CCCrypt`（CBC/PKCS7、ECB/NoPadding）
+- RSA：Security `SecKeyCreateEncryptedData`（Raw、OAEP-SHA1）
+- 定时器：GCD 回调 `__set_timeout__`
+
+这些都在真机/模拟器可用的公开 API 范围内。
+
+---
+
+## 5. 搜索验证
+
+### KW
+
+```text
+GET http://search.kuwo.cn/r.s?client=kt&all=周杰伦&pn=0&rn=30&…
+```
+
+- HTTP 200
+- `abslist[]` → `MUSICRID`、`SONGNAME`、`ARTIST`、`ALBUM`、`ALBUMID`、`DURATION`、`N_MINFO`
+- `songmid = MUSICRID` 去掉 `MUSIC_`
+- `N_MINFO` 解析 128k/320k/flac/flac24bit
+
+### KG
+
+```text
+GET http://songsearch.kugou.com/song_search_v2?platform=AndroidFilter&keyword=周杰伦&page=1&…
+```
+
+- HTTP 200
+- `data.lists[]` → `Audioid`、`FileHash`、`HQFileHash`、`SQFileHash`、`MixSongID`、`AlbumID`、`OriSongName`、`Singers`、`Duration`
+- `songmid = Audioid`
+- payload 额外带 `hash`、`albumAudioId`
+
+两个接口都是 HTTP，工程 `Info.plist` 已放开 ATS（仅个人自签）。
+
+---
+
+## 6. iOS 实现验证
+
+已完成的最小工程：`LXMusicNative`
+
+- SwiftUI（iOS 27）
+- `LXSourceRuntime`：JavaScriptCore + 官方 preload + 原生加密/网络桥
+- `SearchService`：KW/KG 搜索
+- `SourceManager`：音源导入、持久化、加载、`musicUrl`
+- `PlayerEngine`：AVPlayer、后台音频、Now Playing、远程控制
+- UI：搜索页、音源页、迷你播放条、播放页
+
+已在 iPhone 17 模拟器（iOS 27.2）安装并实测整首播放。
+
+---
+
+## 7. 已知限制
+
+- 只实现 KW/KG 搜索；播放依赖音源。
+- 只支持一个当前音源。
+- 未做自定义请求头代理；若音源返回的 URL 需要 Referer/Cookie，需后续加本地代理。
+- 未做歌词、歌单、下载、换源、评论。
+- 未做单元测试；当前以模拟器手工/调试开关验证。
+- `Info.plist` 允许任意 HTTP，仅适合个人自签，不适合上架。
+
+---
+
+## 8. 复现
+
+1. Xcode 27+ 打开 `LXMusicNative.xcodeproj`
+2. 选择 iOS 27 模拟器/真机运行
+3. 「音源」页导入 `ikun-music-source.js`
+4. 「搜索」页选 KW 或 KG，搜索“周杰伦”
+5. 点“发如雪”，观察播放时长约 4:59
+
+调试自动跑：
+
+```bash
+SIMCTL_CHILD_LX_AUTO_SEARCH='周杰伦' \
+SIMCTL_CHILD_LX_AUTO_PLAY=1 \
+SIMCTL_CHILD_LX_AUTO_PLATFORM=kw \
+xcrun simctl launch --terminate-running-process booted com.owen.LXMusicNative
+```
+
+---
+
+## 9. 参考
+
+- [可行性分析](FEASIBILITY.md)
+- 官方自定义源文档：https://lxmusic.toside.cn/desktop/custom-source
+- 移动版 preload：`android/app/src/main/assets/script/user-api-preload.js`
+- 桌面版 preload：`src/main/modules/userApi/renderer/preload.js`

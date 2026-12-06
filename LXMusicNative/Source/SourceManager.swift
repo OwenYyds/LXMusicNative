@@ -1,0 +1,159 @@
+import Foundation
+
+@MainActor
+final class SourceManager: ObservableObject {
+    @Published private(set) var stored: StoredSource?
+    @Published private(set) var info: LXSourceInfo?
+    @Published private(set) var isLoading = false
+    @Published var errorMessage: String?
+
+    private var runtime: LXSourceRuntime?
+    private let storageKey = "lxmusic.storedSource"
+
+    init() {
+        if let data = UserDefaults.standard.data(forKey: storageKey),
+           let saved = try? JSONDecoder().decode(StoredSource.self, from: data) {
+            stored = saved
+            Task { await reloadIfNeeded() }
+        } else {
+            #if DEBUG
+            Task { await importDebugSourceIfNeeded() }
+            #endif
+        }
+    }
+
+    #if DEBUG
+    private func importDebugSourceIfNeeded() async {
+        guard stored == nil else { return }
+        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+        let url = documents.appendingPathComponent("ikun-music-source.js")
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        await importScript(from: url)
+    }
+    #endif
+
+    var hasSource: Bool { stored != nil }
+    var supportedPlatforms: [MusicPlatform] { info?.supportedPlatforms ?? [] }
+
+    func reloadIfNeeded() async {
+        guard stored != nil, info == nil, !isLoading else { return }
+        await reload()
+    }
+
+    func importScript(from url: URL) async {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let data = try Data(contentsOf: url)
+            guard data.count <= 2_000_000, let text = String(data: data, encoding: .utf8) else {
+                throw AppError.message("音源文件过大或不是 UTF-8 文本")
+            }
+            let fileName = try ScriptStore.importScript(data: data, originalName: url.lastPathComponent)
+            let metadata = Self.metadata(from: text, fallback: url.deletingPathExtension().lastPathComponent)
+            let record = StoredSource(
+                name: metadata.name,
+                version: metadata.version,
+                author: metadata.author,
+                fileName: fileName
+            )
+            stored = record
+            save()
+            info = nil
+            runtime = nil
+            await reload()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func reload() async {
+        guard let stored else { return }
+        isLoading = true
+        errorMessage = nil
+        info = nil
+        runtime = nil
+        do {
+            let text = try ScriptStore.text(named: stored.fileName)
+            let runtime = LXSourceRuntime(stored: stored, scriptText: text)
+            let info = try await runtime.load()
+            self.runtime = runtime
+            self.info = info
+            DebugLog.write("[SOURCE] loaded \(info.sources.keys.sorted())")
+            if info.sources.isEmpty {
+                errorMessage = "音源没有声明任何可用平台"
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+            DebugLog.write("[SOURCE] error \(error.localizedDescription)")
+        }
+        isLoading = false
+    }
+
+    func remove() {
+        if let stored {
+            ScriptStore.delete(named: stored.fileName)
+        }
+        stored = nil
+        info = nil
+        runtime = nil
+        errorMessage = nil
+        UserDefaults.standard.removeObject(forKey: storageKey)
+    }
+
+    func musicURL(for track: MusicTrack, quality: AudioQuality) async throws -> String {
+        guard let runtime, let info else {
+            throw AppError.message("请先在「音源」页导入 LX 音源")
+        }
+        guard info.sources[track.platform.rawValue] != nil else {
+            throw AppError.message("当前音源不支持 \(track.platform.title)")
+        }
+        return try await runtime.musicURL(
+            source: track.platform.rawValue,
+            musicInfo: track.payload,
+            quality: quality.rawValue
+        )
+    }
+
+    func dismissError() { errorMessage = nil }
+
+    private func save() {
+        guard let stored, let data = try? JSONEncoder().encode(stored) else { return }
+        UserDefaults.standard.set(data, forKey: storageKey)
+    }
+
+    private static func metadata(from text: String, fallback: String) -> (name: String, version: String, author: String) {
+        func value(_ key: String) -> String? {
+            let pattern = "@\(key)[ \\t]+([^\\n\\r*]+)"
+            guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
+            let range = NSRange(text.startIndex..., in: text)
+            guard let match = regex.firstMatch(in: text, range: range),
+                  let resultRange = Range(match.range(at: 1), in: text) else { return nil }
+            return text[resultRange].trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return (value("name") ?? fallback, value("version") ?? "", value("author") ?? "")
+    }
+}
+
+enum ScriptStore {
+    private static var directory: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        return base.appendingPathComponent("LXMusicSources", isDirectory: true)
+    }
+
+    static func importScript(data: Data, originalName: String) throws -> String {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let fileName = UUID().uuidString + ".js"
+        let target = directory.appendingPathComponent(fileName)
+        try data.write(to: target, options: [.atomic, .completeFileProtection])
+        return fileName
+    }
+
+    static func text(named name: String) throws -> String {
+        let url = directory.appendingPathComponent(name)
+        return try String(contentsOf: url, encoding: .utf8)
+    }
+
+    static func delete(named name: String) {
+        try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+    }
+}
