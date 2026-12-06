@@ -11,26 +11,19 @@ final class SourceManager: ObservableObject {
     private let storageKey = "lxmusic.storedSource"
 
     init() {
+        #if DEBUG
+        if let remote = ProcessInfo.processInfo.environment["LX_AUTO_SOURCE_URL"],
+           !remote.isEmpty {
+            Task { await importScript(fromRemote: remote) }
+            return
+        }
+        #endif
         if let data = UserDefaults.standard.data(forKey: storageKey),
            let saved = try? JSONDecoder().decode(StoredSource.self, from: data) {
             stored = saved
             Task { await reloadIfNeeded() }
-        } else {
-            #if DEBUG
-            Task { await importDebugSourceIfNeeded() }
-            #endif
         }
     }
-
-    #if DEBUG
-    private func importDebugSourceIfNeeded() async {
-        guard stored == nil else { return }
-        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-        let url = documents.appendingPathComponent("ikun-music-source.js")
-        guard FileManager.default.fileExists(atPath: url.path) else { return }
-        await importScript(from: url)
-    }
-    #endif
 
     var hasSource: Bool { stored != nil }
     var supportedPlatforms: [MusicPlatform] { info?.supportedPlatforms ?? [] }
@@ -50,25 +43,54 @@ final class SourceManager: ObservableObject {
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
         do {
             let data = try Data(contentsOf: url)
-            guard data.count <= 2_000_000, let text = String(data: data, encoding: .utf8) else {
-                throw AppError.message("音源文件过大或不是 UTF-8 文本")
-            }
-            let fileName = try ScriptStore.importScript(data: data, originalName: url.lastPathComponent)
-            let metadata = Self.metadata(from: text, fallback: url.deletingPathExtension().lastPathComponent)
-            let record = StoredSource(
-                name: metadata.name,
-                version: metadata.version,
-                author: metadata.author,
-                fileName: fileName
-            )
-            stored = record
-            save()
-            info = nil
-            runtime = nil
-            await reload()
+            try await install(data: data, suggestedName: url.lastPathComponent)
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// 通过链接导入。只把脚本保存到 App 容器，不写入工程。
+    func importScript(fromRemote text: String) async {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            errorMessage = "请填写 http(s) 开头的音源链接"
+            return
+        }
+        do {
+            let (data, response) = try await URLSession.shared.data(from: url)
+            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+                throw AppError.message("音源链接请求失败（HTTP \((response as? HTTPURLResponse)?.statusCode ?? -1)）")
+            }
+            try await install(data: data, suggestedName: url.lastPathComponent.isEmpty ? "remote.js" : url.lastPathComponent)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func install(data: Data, suggestedName: String) async throws {
+        guard data.count <= 2_000_000, let text = String(data: data, encoding: .utf8) else {
+            throw AppError.message("音源文件过大或不是 UTF-8 文本")
+        }
+        let previous = stored
+        let fileName = try ScriptStore.importScript(data: data, originalName: suggestedName)
+        let fallbackName = URL(fileURLWithPath: suggestedName).deletingPathExtension().lastPathComponent
+        let metadata = Self.metadata(from: text, fallback: fallbackName.isEmpty ? "LX 音源" : fallbackName)
+        let record = StoredSource(
+            name: metadata.name,
+            version: metadata.version,
+            author: metadata.author,
+            fileName: fileName
+        )
+        stored = record
+        save()
+        info = nil
+        runtime = nil
+        if let previous, previous.fileName != fileName {
+            ScriptStore.delete(named: previous.fileName)
+        }
+        await reload()
     }
 
     func reload() async {

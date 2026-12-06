@@ -1,7 +1,7 @@
 # 音源与搜索可行性验证（M0，最终）
 
 - 日期：2026-12-06
-- 输入音源：`ikun-music-source.js`（v3，34,885 字节）
+- 输入音源：用户提供的 LX 音源（v3）
 - 目标：验证在**原生 iOS**方案中，能否加载该音源、用 KW/KG 搜索、拿到可播放的完整地址
 - 结果：**全部通过，骨架已在 iOS 27.2 模拟器跑通整首播放**
 
@@ -159,6 +159,29 @@ GET http://songsearch.kugou.com/song_search_v2?platform=AndroidFilter&keyword=�
 
 ---
 
+## 6.2 本轮功能完善（2026-12-06）
+
+已完成并实测：
+
+- **封面**：KW 结果通过 `artistpicserver.kuwo.cn/pic.web` 解析真实封面地址；KG 直接使用 `Image` 字段（替换 `{size}`）。搜索列表、全屏播放页、下载页均显示封面；离线播放使用下载到本地的封面。
+- **下载**：新增「下载」Tab；搜索结果/播放页都有下载按钮。下载文件与 `downloads.json` 存在 `Application Support/LXMusicDownloads`，同一 Bundle ID 重新安装/自签后仍在。
+- **下载音质**：设置页独立“下载音质”，默认 320k；按音源支持音质和歌曲可用音质自动匹配。
+- **离线播放**：下载页点歌直接播放本地文件，不请求音源；实测 320k MP3，299s。
+- **音源链接导入**：音源页支持粘贴 http(s) 链接导入/更换；可移除。脚本和 key 只保存运行时容器，不写入工程。
+- **音源信息**：工程内没有真实链接、key、音源脚本或源名称；截图已移除含音源名称的页面。
+
+实测记录：
+
+```text
+下载：kw_118990.mp3  11,972,641 bytes（320k）
+封面：kw_118990.jpg  46,595 bytes
+下载 JSON + 文件在重装后仍存在
+离线播放：duration=299.28s
+链接导入：[SOURCE] loaded ["kg", "kw", "tx", "wy"]
+```
+
+---
+
 ## 7. 已知限制
 
 - 只实现 KW/KG 搜索；播放依赖音源。
@@ -174,7 +197,7 @@ GET http://songsearch.kugou.com/song_search_v2?platform=AndroidFilter&keyword=�
 
 1. Xcode 27+ 打开 `LXMusicNative.xcodeproj`
 2. 选择 iOS 27 模拟器/真机运行
-3. 「音源」页导入 `ikun-music-source.js`
+3. 「音源」页导入你的 LX 音源（文件或链接）
 4. 「搜索」页选 KW 或 KG，搜索“周杰伦”
 5. 点“发如雪”，观察播放时长约 4:59
 

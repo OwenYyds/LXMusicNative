@@ -4,7 +4,7 @@
 - 参考项目：[lx-music-mobile](https://github.com/lyswhut/lx-music-mobile)（v1.9.4，React Native，Apache-2.0）、[lx-music-desktop](https://github.com/lyswhut/lx-music-desktop)（v2.12.7，Electron + Vue，Apache-2.0）
 - 分析对象：工作区现有 `LXMusicIOS` 原型 + 从零实现一条 iOS 27 原生路线
 - 结论：**技术可行；App Store 不可行；原生骨架已完成并通过真实音源验证。**
-- **2026-12-06 M0 验证更新**：真实音源（ikun v3）已在原生 iOS 骨架中跑通：JavaScriptCore 加载、KW/KG 搜索、完整歌曲播放（实测 299s / 269s）。骨架代码在 `LXMusicNative`。详见 [VERIFICATION.md](VERIFICATION.md)。
+- **2026-12-06 M0 验证更新**：真实音源（用户提供）已在原生 iOS 骨架中跑通：JavaScriptCore 加载、KW/KG 搜索、完整歌曲播放（实测 299s / 269s）。骨架代码在 `LXMusicNative`。详见 [VERIFICATION.md](VERIFICATION.md)。
 
 ---
 
