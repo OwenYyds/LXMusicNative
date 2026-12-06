@@ -9,6 +9,7 @@ final class PlayerEngine: NSObject, ObservableObject {
     @Published private(set) var isPlaying = false
     @Published private(set) var isLoading = false
     @Published private(set) var duration: Double = 0
+    @Published private(set) var currentQuality: AudioQuality?
     @Published var progress: Double = 0
     @Published var errorMessage: String?
 
@@ -35,7 +36,7 @@ final class PlayerEngine: NSObject, ObservableObject {
 
     // MARK: - Playback
 
-    func play(track: MusicTrack, url: URL) {
+    func play(track: MusicTrack, url: URL, quality: AudioQuality) {
         configureAudioSession()
         teardownPlayer()
         let item = AVPlayerItem(url: url)
@@ -43,6 +44,7 @@ final class PlayerEngine: NSObject, ObservableObject {
         player.automaticallyWaitsToMinimizeStalling = true
         self.player = player
         current = track
+        currentQuality = quality
         duration = track.duration
         progress = 0
         isLoading = true
@@ -135,6 +137,7 @@ final class PlayerEngine: NSObject, ObservableObject {
     func stop() {
         teardownPlayer()
         current = nil
+        currentQuality = nil
         isPlaying = false
         isLoading = false
         duration = 0

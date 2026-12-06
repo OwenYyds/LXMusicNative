@@ -20,6 +20,7 @@ enum AudioQuality: String, CaseIterable, Identifiable, Codable {
     case k128 = "128k"
     case k320 = "320k"
     case flac = "flac"
+    case flac24bit = "flac24bit"
 
     var id: String { rawValue }
 
@@ -28,6 +29,16 @@ enum AudioQuality: String, CaseIterable, Identifiable, Codable {
         case .k128: return "标准 128k"
         case .k320: return "高品 320k"
         case .flac: return "无损 FLAC"
+        case .flac24bit: return "Hi-Res 无损"
+        }
+    }
+
+    var rank: Int {
+        switch self {
+        case .k128: return 0
+        case .k320: return 1
+        case .flac: return 2
+        case .flac24bit: return 3
         }
     }
 }
@@ -67,6 +78,18 @@ struct MusicTrack: Identifiable {
         let set = Set(types)
         let options = AudioQuality.allCases.filter { set.contains($0.rawValue) }
         return options.isEmpty ? [.k128] : options
+    }
+
+    /// 优先使用偏好音质；没有对应音质时，使用当前歌曲可用的最高音质。
+    /// allowed 用于进一步限制音源实际支持的音质。
+    func effectiveQuality(preferred: AudioQuality, allowed: Set<AudioQuality>? = nil) -> AudioQuality {
+        var options = qualityOptions
+        if let allowed, !allowed.isEmpty {
+            let filtered = options.filter { allowed.contains($0) }
+            if !filtered.isEmpty { options = filtered }
+        }
+        if options.contains(preferred) { return preferred }
+        return options.max(by: { $0.rank < $1.rank }) ?? .k128
     }
 }
 

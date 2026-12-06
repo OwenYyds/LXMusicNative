@@ -4,9 +4,9 @@ struct SearchView: View {
     @EnvironmentObject private var player: PlayerEngine
     @EnvironmentObject private var sources: SourceManager
 
+    @AppStorage("lx.preferredQuality") private var preferredQualityRaw = AudioQuality.k128.rawValue
     @State private var keyword = ""
     @State private var platform: MusicPlatform = .kw
-    @State private var quality: AudioQuality = .k128
     @State private var results: [MusicTrack] = []
     @State private var isSearching = false
     @State private var isLoadingMore = false
@@ -14,6 +14,11 @@ struct SearchView: View {
     @State private var page = 1
     @State private var playingID: String?
     @State private var errorMessage: String?
+    @State private var searchToken = UUID()
+
+    private var preferredQuality: AudioQuality {
+        AudioQuality(rawValue: preferredQualityRaw) ?? .k128
+    }
 
     var body: some View {
         NavigationStack {
@@ -74,28 +79,13 @@ struct SearchView: View {
                 Task { await search(reset: true) }
             }
             .onChange(of: platform) { _, _ in
-                results = []
-                hasMore = false
-                page = 1
-            }
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        ForEach(AudioQuality.allCases) { item in
-                            Button {
-                                quality = item
-                            } label: {
-                                if quality == item {
-                                    Label(item.title, systemImage: "checkmark")
-                                } else {
-                                    Text(item.title)
-                                }
-                            }
-                        }
-                    } label: {
-                        Label(quality.rawValue, systemImage: "waveform")
-                    }
+                let text = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !text.isEmpty else {
+                    results = []
+                    hasMore = false
+                    return
                 }
+                Task { await search(reset: true) }
             }
             .task {
                 #if DEBUG
@@ -105,7 +95,7 @@ struct SearchView: View {
                 }
                 if let qualityValue = ProcessInfo.processInfo.environment["LX_AUTO_QUALITY"],
                    let autoQuality = AudioQuality(rawValue: qualityValue) {
-                    quality = autoQuality
+                    preferredQualityRaw = autoQuality.rawValue
                 }
                 if results.isEmpty,
                    let text = ProcessInfo.processInfo.environment["LX_AUTO_SEARCH"],
@@ -115,7 +105,15 @@ struct SearchView: View {
                     if ProcessInfo.processInfo.environment["LX_AUTO_PLAY"] == "1",
                        let first = results.first {
                         await sources.reloadIfNeeded()
+                        for _ in 0..<20 where sources.info == nil {
+                            try? await Task.sleep(nanoseconds: 300_000_000)
+                            await sources.reloadIfNeeded()
+                        }
                         await play(first)
+                    }
+                    if ProcessInfo.processInfo.environment["LX_AUTO_SWITCH"] == "1" {
+                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                        platform = platform == .kw ? .kg : .kw
                     }
                 }
                 #endif
@@ -146,7 +144,7 @@ struct SearchView: View {
                 HStack(spacing: 6) {
                     Text(track.platform.title)
                     Text(track.interval)
-                    Text(quality.rawValue)
+                    Text(effectiveQuality(for: track).rawValue)
                 }
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
@@ -212,14 +210,18 @@ struct SearchView: View {
     private func search(reset: Bool) async {
         let text = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+        let token = UUID()
+        searchToken = token
         if reset {
             page = 1
             results = []
         }
+        DebugLog.write("[SEARCH] \(platform.rawValue) \(text)")
         isSearching = true
         errorMessage = nil
         do {
             let items = try await SearchService.shared.search(platform: platform, keyword: text, page: page)
+            guard searchToken == token else { return }
             if reset {
                 results = items
             } else {
@@ -227,27 +229,39 @@ struct SearchView: View {
             }
             hasMore = !items.isEmpty
         } catch {
+            guard searchToken == token else { return }
             errorMessage = error.localizedDescription
             hasMore = false
         }
-        isSearching = false
+        if searchToken == token {
+            isSearching = false
+        }
     }
 
     private func loadMore() async {
         guard !isLoadingMore else { return }
         isLoadingMore = true
+        defer { isLoadingMore = false }
+        let token = searchToken
+        let requestedPlatform = platform
         page += 1
         let text = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
-            let items = try await SearchService.shared.search(platform: platform, keyword: text, page: page)
+            let items = try await SearchService.shared.search(platform: requestedPlatform, keyword: text, page: page)
+            guard searchToken == token, platform == requestedPlatform else { return }
             results.append(contentsOf: items)
             hasMore = !items.isEmpty
         } catch {
+            guard searchToken == token, platform == requestedPlatform else { return }
             errorMessage = error.localizedDescription
             page = max(1, page - 1)
             hasMore = false
         }
-        isLoadingMore = false
+    }
+
+    private func effectiveQuality(for track: MusicTrack) -> AudioQuality {
+        let allowed = sources.supportedQualities(for: track.platform)
+        return track.effectiveQuality(preferred: preferredQuality, allowed: allowed)
     }
 
     private func play(_ track: MusicTrack) async {
@@ -255,7 +269,7 @@ struct SearchView: View {
             errorMessage = "请先在「音源」页导入并加载 LX 音源"
             return
         }
-        let chosen = track.qualityOptions.contains(quality) ? quality : (track.qualityOptions.last ?? .k128)
+        let chosen = effectiveQuality(for: track)
         playingID = track.id
         defer { playingID = nil }
         do {
@@ -264,7 +278,7 @@ struct SearchView: View {
             guard let url = URL(string: urlString) else {
                 throw AppError.message("音源返回的地址无效")
             }
-            player.play(track: track, url: url)
+            player.play(track: track, url: url, quality: chosen)
         } catch {
             errorMessage = error.localizedDescription
         }

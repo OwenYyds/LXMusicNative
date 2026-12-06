@@ -16,7 +16,9 @@ struct SourcesView: View {
                             Text(stored.name)
                                 .font(.headline)
                             HStack(spacing: 8) {
-                                if !stored.version.isEmpty { Text("v\(stored.version)") }
+                                if !stored.version.isEmpty {
+                                    Text(stored.version.hasPrefix("v") ? stored.version : "v\(stored.version)")
+                                }
                                 if !stored.author.isEmpty { Text(stored.author) }
                             }
                             .font(.caption)
@@ -79,6 +81,7 @@ struct SourcesView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .contentMargins(.bottom, 90, for: .scrollContent)
             .navigationTitle("音源")
             .fileImporter(
                 isPresented: $showImporter,

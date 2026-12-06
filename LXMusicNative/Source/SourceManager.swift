@@ -35,6 +35,11 @@ final class SourceManager: ObservableObject {
     var hasSource: Bool { stored != nil }
     var supportedPlatforms: [MusicPlatform] { info?.supportedPlatforms ?? [] }
 
+    func supportedQualities(for platform: MusicPlatform) -> Set<AudioQuality> {
+        guard let capability = info?.sources[platform.rawValue] else { return [] }
+        return Set(capability.qualities.compactMap(AudioQuality.init(rawValue:)))
+    }
+
     func reloadIfNeeded() async {
         guard stored != nil, info == nil, !isLoading else { return }
         await reload()
