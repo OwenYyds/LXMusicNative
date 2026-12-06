@@ -335,6 +335,7 @@ struct DownloadsView: View {
 
 struct PlaylistsView: View {
     @EnvironmentObject private var store: PlaylistStore
+    @EnvironmentObject private var coordinator: PlaybackCoordinator
     @State private var showCreate = false
     @State private var newName = ""
 
@@ -379,6 +380,15 @@ struct PlaylistsView: View {
                     _ = store.create(name: newName)
                 }
                 Button("取消", role: .cancel) {}
+            }
+            .task {
+                #if DEBUG
+                if ProcessInfo.processInfo.environment["LX_AUTO_PLAY_PLAYLIST"] == "1",
+                   let playlist = store.playlists.first,
+                   let first = playlist.tracks.first {
+                    await coordinator.play(track: first.musicTrack, queue: playlist.tracks.map(\.musicTrack))
+                }
+                #endif
             }
         }
     }

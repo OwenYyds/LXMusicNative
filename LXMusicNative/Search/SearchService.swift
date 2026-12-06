@@ -23,7 +23,7 @@ struct SearchService {
             return try await searchKW(keyword: keyword, page: page, limit: limit)
         case .kg:
             return try await searchKG(keyword: keyword, page: page, limit: limit)
-        case .tx, .wy:
+        case .tx, .wy, .mg:
             throw AppError.message("同步歌单中的 \(platform.title) 歌曲可播放，但当前搜索只支持 KW/KG")
         }
     }
