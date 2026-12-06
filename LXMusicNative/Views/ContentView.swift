@@ -4,6 +4,8 @@ struct ContentView: View {
     @EnvironmentObject private var player: PlayerEngine
     @EnvironmentObject private var sources: SourceManager
     @EnvironmentObject private var downloads: DownloadManager
+    @EnvironmentObject private var coordinator: PlaybackCoordinator
+    @EnvironmentObject private var playlists: PlaylistStore
     @State private var showPlayer = false
     @State private var selectedTab = 0
 
@@ -12,22 +14,26 @@ struct ContentView: View {
             SearchView()
                 .tabItem { Label("搜索", systemImage: "magnifyingglass") }
                 .tag(0)
+            PlaylistsView()
+                .tabItem { Label("歌单", systemImage: "music.note.list") }
+                .tag(1)
             DownloadsView()
                 .tabItem { Label("下载", systemImage: "arrow.down.circle") }
-                .tag(1)
+                .tag(2)
             SourcesView()
                 .tabItem { Label("音源", systemImage: "antenna.radiowaves.left.and.right") }
-                .tag(2)
+                .tag(3)
             SettingsView()
                 .tabItem { Label("设置", systemImage: "gearshape") }
-                .tag(3)
+                .tag(4)
         }
         .task {
             #if DEBUG
             if let tab = ProcessInfo.processInfo.environment["LX_AUTO_TAB"] {
-                if tab == "downloads" { selectedTab = 1 }
-                if tab == "sources" { selectedTab = 2 }
-                if tab == "settings" { selectedTab = 3 }
+                if tab == "playlists" { selectedTab = 1 }
+                if tab == "downloads" { selectedTab = 2 }
+                if tab == "sources" { selectedTab = 3 }
+                if tab == "settings" { selectedTab = 4 }
             }
             #endif
         }
@@ -50,14 +56,21 @@ struct ContentView: View {
                 .environmentObject(player)
                 .environmentObject(sources)
                 .environmentObject(downloads)
+                .environmentObject(coordinator)
+                .environmentObject(playlists)
         }
         .alert("播放失败", isPresented: Binding(
-            get: { player.errorMessage != nil },
-            set: { if !$0 { player.dismissError() } }
+            get: { player.errorMessage != nil || coordinator.errorMessage != nil },
+            set: {
+                if !$0 {
+                    player.dismissError()
+                    coordinator.dismissError()
+                }
+            }
         )) {
             Button("好", role: .cancel) {}
         } message: {
-            Text(player.errorMessage ?? "")
+            Text(player.errorMessage ?? coordinator.errorMessage ?? "")
         }
     }
 }
@@ -67,6 +80,10 @@ struct SettingsView: View {
     @AppStorage("lx.preferredQuality") private var preferredQualityRaw = AudioQuality.k128.rawValue
     @AppStorage("lx.downloadQuality") private var downloadQualityRaw = AudioQuality.k320.rawValue
     @EnvironmentObject private var sources: SourceManager
+    @EnvironmentObject private var playlists: PlaylistStore
+    @StateObject private var sync = LXSyncManager()
+    @State private var cacheMessage: String?
+    @State private var showPushConfirm = false
 
     var body: some View {
         NavigationStack {
@@ -97,6 +114,61 @@ struct SettingsView: View {
                     Text("下载文件保存在 App 容器中。同一 Bundle ID 重新签名/安装不会清除；删除 App 才会清空。下载时会按这个音质匹配，没有对应音质则使用最高可用音质。")
                 }
 
+                Section {
+                    Button(role: .destructive) {
+                        MusicURLCache.shared.clear()
+                        URLCache.shared.removeAllCachedResponses()
+                        CoverService.shared.clearCache()
+                        cacheMessage = "已清除播放地址、封面和网络缓存"
+                    } label: {
+                        Label("清除缓存", systemImage: "trash")
+                    }
+                    LabeledContent("播放地址缓存", value: "\(MusicURLCache.shared.count) 条")
+                } header: {
+                    Text("缓存")
+                } footer: {
+                    Text("同一首歌、同一音质在当前 App 运行期间会复用播放地址；清除后下次播放会重新向音源请求。")
+                }
+
+                Section {
+                    TextField("http://192.168.1.2:9527", text: $sync.serverURL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                    SecureField("同步密码", text: $sync.password)
+                    HStack(spacing: 12) {
+                        Button {
+                            Task { await sync.pull(store: playlists) }
+                        } label: {
+                            Label("从服务器同步歌单", systemImage: "arrow.down.circle")
+                        }
+                        .disabled(sync.isSyncing || sync.serverURL.isEmpty || sync.password.isEmpty)
+
+                        Button {
+                            showPushConfirm = true
+                        } label: {
+                            Label("上传本机歌单", systemImage: "arrow.up.circle")
+                        }
+                        .disabled(sync.isSyncing || sync.serverURL.isEmpty || sync.password.isEmpty)
+                    }
+                    if sync.isSyncing {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text(sync.status.isEmpty ? "同步中…" : sync.status)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    } else if !sync.status.isEmpty {
+                        Text(sync.status)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("LX 数据同步")
+                } footer: {
+                    Text("使用 LX Music 同步服务器（协议 v4）同步自定义歌单。拉取会替换本机自定义歌单；上传会用本机歌单覆盖服务器上的自定义歌单，请先拉取确认。")
+                }
+
                 Section("音源") {
                     if let stored = sources.stored {
                         LabeledContent("当前音源", value: stored.name)
@@ -123,6 +195,44 @@ struct SettingsView: View {
             }
             .contentMargins(.bottom, 120, for: .scrollContent)
             .navigationTitle("设置")
+            .confirmationDialog("上传本机歌单？", isPresented: $showPushConfirm, titleVisibility: .visible) {
+                Button("上传，覆盖服务器歌单", role: .destructive) {
+                    Task { await sync.push(store: playlists) }
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("服务器上的自定义歌单会被本机歌单覆盖。")
+            }
+            .task {
+                #if DEBUG
+                if let url = ProcessInfo.processInfo.environment["LX_AUTO_SYNC_URL"],
+                   let password = ProcessInfo.processInfo.environment["LX_AUTO_SYNC_PASSWORD"] {
+                    sync.serverURL = url
+                    sync.password = password
+                    if ProcessInfo.processInfo.environment["LX_AUTO_SYNC"] == "push" {
+                        await sync.push(store: playlists)
+                    } else {
+                        await sync.pull(store: playlists)
+                    }
+                }
+                #endif
+            }
+            .alert("同步失败", isPresented: Binding(
+                get: { sync.errorMessage != nil },
+                set: { if !$0 { sync.dismissError() } }
+            )) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text(sync.errorMessage ?? "")
+            }
+            .alert("缓存", isPresented: Binding(
+                get: { cacheMessage != nil },
+                set: { if !$0 { cacheMessage = nil } }
+            )) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text(cacheMessage ?? "")
+            }
         }
     }
 }
@@ -131,6 +241,7 @@ struct SettingsView: View {
 struct DownloadsView: View {
     @EnvironmentObject private var downloads: DownloadManager
     @EnvironmentObject private var player: PlayerEngine
+    @EnvironmentObject private var coordinator: PlaybackCoordinator
 
     var body: some View {
         NavigationStack {
@@ -210,19 +321,232 @@ struct DownloadsView: View {
     }
 
     private func play(_ record: DownloadRecord) {
-        let url = downloads.fileURL(record)
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            downloads.errorMessage = "下载文件不存在，请重新下载"
-            return
-        }
         if player.current?.id == record.id {
             player.toggle()
             return
         }
-        player.play(
-            track: track(for: record),
-            url: url,
-            quality: AudioQuality(rawValue: record.quality) ?? .k128
-        )
+        Task {
+            await coordinator.play(record: record, queue: downloads.records)
+        }
+    }
+}
+
+// MARK: - Custom playlists
+
+struct PlaylistsView: View {
+    @EnvironmentObject private var store: PlaylistStore
+    @State private var showCreate = false
+    @State private var newName = ""
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if store.playlists.isEmpty {
+                    ContentUnavailableView(
+                        "还没有歌单",
+                        systemImage: "music.note.list",
+                        description: Text("点右上角 + 新建，再从搜索结果添加歌曲")
+                    )
+                } else {
+                    List {
+                        ForEach(store.playlists) { playlist in
+                            NavigationLink {
+                                PlaylistDetailView(playlistID: playlist.id)
+                            } label: {
+                                row(playlist)
+                            }
+                        }
+                        .onDelete(perform: store.remove)
+                    }
+                    .listStyle(.plain)
+                    .contentMargins(.bottom, 90, for: .scrollContent)
+                }
+            }
+            .navigationTitle("我的歌单")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        newName = ""
+                        showCreate = true
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                }
+            }
+            .alert("新建歌单", isPresented: $showCreate) {
+                TextField("歌单名称", text: $newName)
+                Button("创建") {
+                    _ = store.create(name: newName)
+                }
+                Button("取消", role: .cancel) {}
+            }
+        }
+    }
+
+    private func row(_ playlist: UserPlaylist) -> some View {
+        HStack(spacing: 12) {
+            if let first = playlist.tracks.first {
+                TrackCover(track: first.musicTrack, size: 52, cornerRadius: 8)
+            } else {
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(Color.secondary.opacity(0.12))
+                    .frame(width: 52, height: 52)
+                    .overlay(Image(systemName: "music.note.list").foregroundStyle(.secondary))
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(playlist.name)
+                    .font(.body)
+                    .lineLimit(1)
+                Text("\(playlist.tracks.count) 首")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+struct PlaylistDetailView: View {
+    let playlistID: String
+    @EnvironmentObject private var store: PlaylistStore
+    @EnvironmentObject private var coordinator: PlaybackCoordinator
+    @EnvironmentObject private var downloads: DownloadManager
+
+    private var playlist: UserPlaylist? { store.playlist(id: playlistID) }
+
+    private var tracks: [MusicTrack] {
+        (playlist?.tracks ?? []).map { track(for: $0) }
+    }
+
+    var body: some View {
+        Group {
+            if let playlist, !playlist.tracks.isEmpty {
+                List {
+                    ForEach(playlist.tracks) { saved in
+                        row(saved)
+                            .swipeActions {
+                                Button(role: .destructive) {
+                                    store.removeTrack(saved.id, from: playlistID)
+                                } label: {
+                                    Label("移除", systemImage: "trash")
+                                }
+                            }
+                    }
+                }
+                .listStyle(.plain)
+                .contentMargins(.bottom, 90, for: .scrollContent)
+            } else {
+                ContentUnavailableView(
+                    "歌单还是空的",
+                    systemImage: "music.note.list",
+                    description: Text("在搜索结果长按或播放页点收藏，添加歌曲")
+                )
+            }
+        }
+        .navigationTitle(playlist?.name ?? "歌单")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    playAll()
+                } label: {
+                    Label("播放全部", systemImage: "play.fill")
+                }
+                .disabled(tracks.isEmpty)
+            }
+        }
+    }
+
+    private func row(_ saved: SavedTrack) -> some View {
+        let track = track(for: saved)
+        return HStack(spacing: 12) {
+            TrackCover(track: track, size: 52, cornerRadius: 8)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(track.name)
+                    .lineLimit(1)
+                Text(track.subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer()
+            Image(systemName: "play.circle.fill")
+                .font(.title2)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            Task { await coordinator.play(track: track, queue: tracks) }
+        }
+    }
+
+    private func track(for saved: SavedTrack) -> MusicTrack {
+        var track = saved.musicTrack
+        if let record = downloads.records.first(where: {
+            $0.id == track.id || ($0.platform == track.platform && $0.songmid == track.songmid)
+        }) {
+            track.localCoverURL = downloads.coverURL(record)
+        }
+        return track
+    }
+
+    private func playAll() {
+        guard let first = tracks.first else { return }
+        Task { await coordinator.play(track: first, queue: tracks) }
+    }
+}
+
+struct AddToPlaylistView: View {
+    let track: MusicTrack
+    @EnvironmentObject private var store: PlaylistStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var newName = ""
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    HStack(spacing: 12) {
+                        TrackCover(track: track, size: 46, cornerRadius: 8)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(track.name).lineLimit(1)
+                            Text(track.singer)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
+                Section("选择歌单") {
+                    ForEach(store.playlists) { playlist in
+                        Button {
+                            store.add(track, to: playlist.id)
+                            dismiss()
+                        } label: {
+                            HStack {
+                                Text(playlist.name)
+                                Spacer()
+                                Text("\(playlist.tracks.count) 首")
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+
+                Section("新建歌单") {
+                    TextField("歌单名称", text: $newName)
+                    Button("新建并添加") {
+                        let playlist = store.create(name: newName)
+                        store.add(track, to: playlist.id)
+                        dismiss()
+                    }
+                    .disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .navigationTitle("添加到歌单")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("关闭") { dismiss() }
+                }
+            }
+        }
     }
 }

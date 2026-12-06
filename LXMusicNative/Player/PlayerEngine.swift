@@ -2,6 +2,7 @@ import Foundation
 import AVFoundation
 import MediaPlayer
 import Combine
+import UIKit
 
 @MainActor
 final class PlayerEngine: NSObject, ObservableObject {
@@ -17,6 +18,7 @@ final class PlayerEngine: NSObject, ObservableObject {
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
     private var statusObservation: NSKeyValueObservation?
+    private var artworkImage: UIImage?
 
     override init() {
         super.init()
@@ -32,6 +34,7 @@ final class PlayerEngine: NSObject, ObservableObject {
             NotificationCenter.default.removeObserver(endObserver)
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        artworkImage = nil
     }
 
     // MARK: - Playback
@@ -45,6 +48,7 @@ final class PlayerEngine: NSObject, ObservableObject {
         self.player = player
         current = track
         currentQuality = quality
+        artworkImage = nil
         duration = track.duration
         progress = 0
         isLoading = true
@@ -101,6 +105,19 @@ final class PlayerEngine: NSObject, ObservableObject {
 
         player.play()
         updateNowPlaying()
+        loadArtwork(for: track)
+    }
+
+    private func loadArtwork(for track: MusicTrack) {
+        Task { [weak self] in
+            guard let self, let image = await CoverService.shared.image(for: track) else {
+                DebugLog.write("[ART] none")
+                return
+            }
+            self.artworkImage = image
+            DebugLog.write("[ART] loaded \(Int(image.size.width))x\(Int(image.size.height))")
+            self.updateNowPlaying()
+        }
     }
 
     func toggle() {
@@ -143,6 +160,7 @@ final class PlayerEngine: NSObject, ObservableObject {
         duration = 0
         progress = 0
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        artworkImage = nil
     }
 
     func dismissError() { errorMessage = nil }
@@ -197,5 +215,164 @@ final class PlayerEngine: NSObject, ObservableObject {
             MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0,
         ]
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
+}
+
+// MARK: - Playback queue
+
+enum PlaybackMode: String, CaseIterable, Identifiable {
+    case sequential
+    case shuffle
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .sequential: return "顺序播放"
+        case .shuffle: return "随机播放"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .sequential: return "arrow.right"
+        case .shuffle: return "shuffle"
+        }
+    }
+}
+
+@MainActor
+final class PlaybackCoordinator: ObservableObject {
+    @Published private(set) var queue: [MusicTrack] = []
+    @Published private(set) var currentIndex = 0
+    @Published var errorMessage: String?
+    @Published var mode: PlaybackMode {
+        didSet { UserDefaults.standard.set(mode.rawValue, forKey: "lx.playbackMode") }
+    }
+
+    private let player: PlayerEngine
+    private let sources: SourceManager
+    private let downloads: DownloadManager
+
+    init(player: PlayerEngine, sources: SourceManager, downloads: DownloadManager) {
+        self.player = player
+        self.sources = sources
+        self.downloads = downloads
+        mode = PlaybackMode(rawValue: UserDefaults.standard.string(forKey: "lx.playbackMode") ?? "") ?? .sequential
+    }
+
+    var currentTrack: MusicTrack? {
+        guard queue.indices.contains(currentIndex) else { return player.current }
+        return queue[currentIndex]
+    }
+
+    func play(track: MusicTrack, queue newQueue: [MusicTrack]) async {
+        var list = newQueue
+        if list.isEmpty { list = [track] }
+        if !list.contains(where: { $0.id == track.id }) {
+            list.insert(track, at: 0)
+        }
+        queue = list
+        currentIndex = list.firstIndex(where: { $0.id == track.id }) ?? 0
+        await playCurrent()
+    }
+
+    func play(record: DownloadRecord, queue records: [DownloadRecord]) async {
+        let tracks = records.map { record -> MusicTrack in
+            var track = record.musicTrack
+            track.localCoverURL = downloads.coverURL(record)
+            return track
+        }
+        guard !tracks.isEmpty else { return }
+        queue = tracks
+        currentIndex = records.firstIndex(where: { $0.id == record.id }) ?? 0
+        await playCurrent()
+    }
+
+    func playAt(_ index: Int) async {
+        guard queue.indices.contains(index) else { return }
+        currentIndex = index
+        await playCurrent()
+    }
+
+    func next() async {
+        guard !queue.isEmpty else { return }
+        if queue.count == 1 {
+            await playCurrent()
+            return
+        }
+        switch mode {
+        case .sequential:
+            currentIndex = (currentIndex + 1) % queue.count
+        case .shuffle:
+            var next = currentIndex
+            while next == currentIndex {
+                next = Int.random(in: 0..<queue.count)
+            }
+            currentIndex = next
+        }
+        await playCurrent()
+    }
+
+    func previous() async {
+        guard !queue.isEmpty else { return }
+        if queue.count == 1 {
+            await playCurrent()
+            return
+        }
+        if mode == .sequential {
+            currentIndex = (currentIndex - 1 + queue.count) % queue.count
+        } else {
+            var previous = currentIndex
+            while previous == currentIndex {
+                previous = Int.random(in: 0..<queue.count)
+            }
+            currentIndex = previous
+        }
+        await playCurrent()
+    }
+
+    func toggleMode() {
+        mode = mode == .sequential ? .shuffle : .sequential
+    }
+
+    func dismissError() { errorMessage = nil }
+
+    private func playCurrent() async {
+        guard queue.indices.contains(currentIndex) else { return }
+        let track = queue[currentIndex]
+
+        if let record = downloads.records.first(where: {
+            $0.id == track.id || ($0.platform == track.platform && $0.songmid == track.songmid)
+        }) {
+            let fileURL = downloads.fileURL(record)
+            guard FileManager.default.fileExists(atPath: fileURL.path) else {
+                errorMessage = "下载文件不存在，请重新下载"
+                return
+            }
+            var localTrack = track
+            localTrack.localCoverURL = downloads.coverURL(record)
+            player.play(
+                track: localTrack,
+                url: fileURL,
+                quality: AudioQuality(rawValue: record.quality) ?? .k128
+            )
+            return
+        }
+
+        let preferred = AudioQuality(rawValue: UserDefaults.standard.string(forKey: "lx.preferredQuality") ?? "") ?? .k128
+        let allowed = sources.supportedQualities(for: track.platform)
+        let quality = track.effectiveQuality(preferred: preferred, allowed: allowed)
+        do {
+            let urlString = try await sources.musicURL(for: track, quality: quality)
+            guard let url = URL(string: urlString) else {
+                throw AppError.message("音源返回的地址无效")
+            }
+            DebugLog.write("[URL] \(track.name) [\(quality.rawValue)] -> \(urlString)")
+            player.play(track: track, url: url, quality: quality)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 }

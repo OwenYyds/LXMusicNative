@@ -49,8 +49,12 @@ struct PlayerView: View {
     @EnvironmentObject private var player: PlayerEngine
     @EnvironmentObject private var sources: SourceManager
     @EnvironmentObject private var downloads: DownloadManager
+    @EnvironmentObject private var coordinator: PlaybackCoordinator
+    @EnvironmentObject private var playlists: PlaylistStore
     @Environment(\.dismiss) private var dismiss
     @GestureState private var dragOffset: CGFloat = 0
+    @State private var showQueue = false
+    @State private var trackForPlaylist: MusicTrack?
 
     var body: some View {
         ZStack {
@@ -88,6 +92,17 @@ struct PlayerView: View {
                 }
         )
         .statusBarHidden(false)
+        .task {
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["LX_AUTO_OPEN_QUEUE"] == "1" {
+                showQueue = true
+            }
+            #endif
+        }
+        .sheet(item: $trackForPlaylist) { track in
+            AddToPlaylistView(track: track)
+                .environmentObject(playlists)
+        }
         .alert("下载失败", isPresented: Binding(
             get: { downloads.errorMessage != nil },
             set: { if !$0 { downloads.dismissError() } }
@@ -208,29 +223,53 @@ struct PlayerView: View {
     }
 
     private var controls: some View {
-        HStack(spacing: 44) {
-            Button {
-                let delta = player.duration > 0 ? 15 / player.duration : 0
-                player.seek(to: max(0, player.progress - delta))
-            } label: {
-                Image(systemName: "gobackward.15")
-                    .font(.title2)
+        VStack(spacing: 22) {
+            HStack(spacing: 44) {
+                Button {
+                    Task { await coordinator.previous() }
+                } label: {
+                    Image(systemName: "backward.end.fill")
+                        .font(.title2)
+                }
+                Button {
+                    player.toggle()
+                } label: {
+                    Image(systemName: player.isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                        .font(.system(size: 74))
+                }
+                Button {
+                    Task { await coordinator.next() }
+                } label: {
+                    Image(systemName: "forward.end.fill")
+                        .font(.title2)
+                }
             }
-            Button {
-                player.toggle()
-            } label: {
-                Image(systemName: player.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                    .font(.system(size: 74))
+            HStack(spacing: 26) {
+                Button {
+                    coordinator.toggleMode()
+                } label: {
+                    Label(coordinator.mode.title, systemImage: coordinator.mode.systemImage)
+                }
+                Button {
+                    showQueue = true
+                } label: {
+                    Label("播放列表 \(coordinator.queue.count)", systemImage: "list.bullet")
+                }
+                Button {
+                    trackForPlaylist = player.current
+                } label: {
+                    Label("收藏", systemImage: "plus.circle")
+                }
             }
-            Button {
-                player.stop()
-                dismiss()
-            } label: {
-                Image(systemName: "stop.circle")
-                    .font(.title2)
-            }
+            .font(.footnote)
+            .foregroundStyle(.secondary)
         }
         .buttonStyle(.plain)
+        .sheet(isPresented: $showQueue) {
+            PlaylistView()
+                .environmentObject(coordinator)
+                .environmentObject(player)
+        }
     }
 
     private func timeString(_ seconds: Double) -> String {
@@ -304,6 +343,66 @@ struct TrackCover: View {
             Image(systemName: "music.note")
                 .font(.system(size: max(16, size * 0.28), weight: .light))
                 .foregroundStyle(.white.opacity(0.9))
+        }
+    }
+}
+
+
+struct PlaylistView: View {
+    @EnvironmentObject private var coordinator: PlaybackCoordinator
+    @EnvironmentObject private var player: PlayerEngine
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(coordinator.queue.indices, id: \.self) { index in
+                    let track = coordinator.queue[index]
+                    HStack(spacing: 12) {
+                        TrackCover(track: track, size: 44, cornerRadius: 7)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(track.name)
+                                .lineLimit(1)
+                            Text(track.singer)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        Spacer()
+                        if index == coordinator.currentIndex {
+                            Image(systemName: player.isPlaying ? "speaker.wave.2.fill" : "pause.fill")
+                                .foregroundStyle(Color.accentColor)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        Task {
+                            await coordinator.playAt(index)
+                            dismiss()
+                        }
+                    }
+                }
+            }
+            .listStyle(.plain)
+            .navigationTitle("播放列表")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        coordinator.toggleMode()
+                    } label: {
+                        Label(coordinator.mode.title, systemImage: coordinator.mode.systemImage)
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("关闭") { dismiss() }
+                }
+            }
+            .overlay {
+                if coordinator.queue.isEmpty {
+                    ContentUnavailableView("播放列表为空", systemImage: "list.bullet")
+                }
+            }
         }
     }
 }

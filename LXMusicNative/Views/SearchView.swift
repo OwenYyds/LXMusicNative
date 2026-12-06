@@ -4,6 +4,8 @@ struct SearchView: View {
     @EnvironmentObject private var player: PlayerEngine
     @EnvironmentObject private var sources: SourceManager
     @EnvironmentObject private var downloads: DownloadManager
+    @EnvironmentObject private var coordinator: PlaybackCoordinator
+    @EnvironmentObject private var playlists: PlaylistStore
 
     @AppStorage("lx.preferredQuality") private var preferredQualityRaw = AudioQuality.k128.rawValue
     @State private var keyword = ""
@@ -16,6 +18,7 @@ struct SearchView: View {
     @State private var playingID: String?
     @State private var errorMessage: String?
     @State private var searchToken = UUID()
+    @State private var trackForPlaylist: MusicTrack?
 
     private var preferredQuality: AudioQuality {
         AudioQuality(rawValue: preferredQualityRaw) ?? .k128
@@ -25,7 +28,7 @@ struct SearchView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 Picker("平台", selection: $platform) {
-                    ForEach(MusicPlatform.allCases) { item in
+                    ForEach(MusicPlatform.searchable) { item in
                         Text(item.title).tag(item)
                     }
                 }
@@ -116,6 +119,10 @@ struct SearchView: View {
                         try? await Task.sleep(nanoseconds: 2_000_000_000)
                         platform = platform == .kw ? .kg : .kw
                     }
+                    if ProcessInfo.processInfo.environment["LX_AUTO_NEXT"] == "1" {
+                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                        await coordinator.next()
+                    }
                     if ProcessInfo.processInfo.environment["LX_AUTO_DOWNLOAD"] == "1",
                        let first = results.first {
                         await sources.reloadIfNeeded()
@@ -131,6 +138,10 @@ struct SearchView: View {
                 Button("好", role: .cancel) {}
             } message: {
                 Text(errorMessage ?? "")
+            }
+            .sheet(item: $trackForPlaylist) { track in
+                AddToPlaylistView(track: track)
+                    .environmentObject(playlists)
             }
             .alert("下载失败", isPresented: Binding(
                 get: { downloads.errorMessage != nil },
@@ -175,6 +186,13 @@ struct SearchView: View {
                 player.toggle()
             } else {
                 Task { await play(track) }
+            }
+        }
+        .contextMenu {
+            Button {
+                trackForPlaylist = track
+            } label: {
+                Label("添加到歌单", systemImage: "text.badge.plus")
             }
         }
     }
@@ -309,18 +327,12 @@ struct SearchView: View {
             errorMessage = "请先在「音源」页导入并加载 LX 音源"
             return
         }
-        let chosen = effectiveQuality(for: track)
         playingID = track.id
         defer { playingID = nil }
-        do {
-            let urlString = try await sources.musicURL(for: track, quality: chosen)
-            DebugLog.write("[URL] \(track.name) [\(chosen.rawValue)] -> \(urlString)")
-            guard let url = URL(string: urlString) else {
-                throw AppError.message("音源返回的地址无效")
-            }
-            player.play(track: track, url: url, quality: chosen)
-        } catch {
-            errorMessage = error.localizedDescription
+        await coordinator.play(track: track, queue: results)
+        if let message = coordinator.errorMessage {
+            errorMessage = message
+            coordinator.dismissError()
         }
     }
 }

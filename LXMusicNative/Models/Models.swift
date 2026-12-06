@@ -1,11 +1,19 @@
 import Foundation
 import Combine
+import Security
+import CommonCrypto
+import CryptoKit
+import zlib
 
 // MARK: - Platform / quality
 
 enum MusicPlatform: String, CaseIterable, Identifiable, Codable {
     case kw
     case kg
+    case tx
+    case wy
+
+    static let searchable: [MusicPlatform] = [.kw, .kg]
 
     var id: String { rawValue }
 
@@ -13,6 +21,8 @@ enum MusicPlatform: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .kw: return "酷我"
         case .kg: return "酷狗"
+        case .tx: return "QQ音乐"
+        case .wy: return "网易云"
         }
     }
 }
@@ -375,5 +385,660 @@ final class DownloadManager: ObservableObject {
             if mimeType.contains("mp4") || mimeType.contains("aac") { return "m4a" }
         }
         return "mp3"
+    }
+}
+
+
+// MARK: - In-memory URL cache
+
+@MainActor
+final class MusicURLCache {
+    static let shared = MusicURLCache()
+
+    private var storage: [String: String] = [:]
+    private var order: [String] = []
+    private let limit = 200
+
+    var count: Int { storage.count }
+
+    func value(for key: String) -> String? {
+        guard let value = storage[key] else { return nil }
+        if let index = order.firstIndex(of: key) {
+            order.remove(at: index)
+            order.append(key)
+        }
+        return value
+    }
+
+    func set(_ value: String, for key: String) {
+        storage[key] = value
+        if let index = order.firstIndex(of: key) { order.remove(at: index) }
+        order.append(key)
+        while order.count > limit {
+            let old = order.removeFirst()
+            storage.removeValue(forKey: old)
+        }
+    }
+
+    func clear() {
+        storage.removeAll()
+        order.removeAll()
+    }
+}
+
+
+// MARK: - Custom playlists
+
+struct SavedTrack: Codable, Identifiable {
+    var id: String
+    var platform: MusicPlatform
+    var songmid: String
+    var name: String
+    var singer: String
+    var albumName: String
+    var albumId: String
+    var interval: String
+    var imageURLString: String?
+    var payloadJSON: String
+
+    init(track: MusicTrack) {
+        id = track.id
+        platform = track.platform
+        songmid = track.songmid
+        name = track.name
+        singer = track.singer
+        albumName = track.albumName
+        albumId = track.albumId
+        interval = track.interval
+        imageURLString = track.imageURL?.absoluteString
+        if let data = try? JSONSerialization.data(withJSONObject: track.payload),
+           let text = String(data: data, encoding: .utf8) {
+            payloadJSON = text
+        } else {
+            payloadJSON = "{}"
+        }
+    }
+
+    var musicTrack: MusicTrack {
+        let payload = (try? JSONSerialization.jsonObject(with: Data(payloadJSON.utf8))) as? [String: Any]
+            ?? ["source": platform.rawValue, "songmid": songmid, "name": name, "singer": singer]
+        return MusicTrack(
+            platform: platform,
+            songmid: songmid,
+            name: name,
+            singer: singer,
+            albumName: albumName,
+            albumId: albumId,
+            interval: interval,
+            imageURL: URL(string: imageURLString ?? ""),
+            payload: payload
+        )
+    }
+}
+
+struct UserPlaylist: Codable, Identifiable {
+    var id: String
+    var name: String
+    var tracks: [SavedTrack]
+    var createdAt: Date
+    var updatedAt: Date
+}
+
+@MainActor
+final class PlaylistStore: ObservableObject {
+    @Published private(set) var playlists: [UserPlaylist] = []
+
+    private let directory: URL
+    private let fileURL: URL
+    private let fileManager = FileManager.default
+
+    init() {
+        let base = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        directory = base.appendingPathComponent("LXMusicPlaylists", isDirectory: true)
+        fileURL = directory.appendingPathComponent("playlists.json")
+        try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        if let data = try? Data(contentsOf: fileURL),
+           let decoded = try? JSONDecoder().decode([UserPlaylist].self, from: data) {
+            playlists = decoded
+        }
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["LX_AUTO_SEED_PLAYLIST"] == "1", playlists.isEmpty {
+            let track = MusicTrack(
+                platform: .kw,
+                songmid: "118990",
+                name: "发如雪",
+                singer: "周杰伦",
+                albumName: "十一月的萧邦",
+                albumId: "14466",
+                interval: "04:59",
+                imageURL: nil,
+                payload: [
+                    "source": "kw", "songmid": "118990", "name": "发如雪",
+                    "singer": "周杰伦", "albumName": "十一月的萧邦", "albumId": "14466",
+                    "interval": "04:59", "types": [["type": "128k"]],
+                    "_types": ["128k": [String: Any]()], "typeUrl": [String: Any](),
+                ]
+            )
+            let playlist = create(name: "测试歌单")
+            add(track, to: playlist.id)
+        }
+        #endif
+    }
+
+    func playlist(id: String) -> UserPlaylist? {
+        playlists.first { $0.id == id }
+    }
+
+    @discardableResult
+    func create(name: String) -> UserPlaylist {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let playlist = UserPlaylist(
+            id: UUID().uuidString,
+            name: trimmed.isEmpty ? "新建歌单" : trimmed,
+            tracks: [],
+            createdAt: Date(),
+            updatedAt: Date()
+        )
+        playlists.append(playlist)
+        save()
+        return playlist
+    }
+
+    func rename(_ id: String, name: String) {
+        guard let index = playlists.firstIndex(where: { $0.id == id }) else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        playlists[index].name = trimmed
+        playlists[index].updatedAt = Date()
+        save()
+    }
+
+    func delete(_ id: String) {
+        playlists.removeAll { $0.id == id }
+        save()
+    }
+
+    func remove(at offsets: IndexSet) {
+        let targets = offsets.compactMap { playlists.indices.contains($0) ? playlists[$0].id : nil }
+        for id in targets { delete(id) }
+    }
+
+    func add(_ track: MusicTrack, to playlistID: String) {
+        guard let index = playlists.firstIndex(where: { $0.id == playlistID }) else { return }
+        guard !playlists[index].tracks.contains(where: { $0.id == track.id }) else { return }
+        playlists[index].tracks.append(SavedTrack(track: track))
+        playlists[index].updatedAt = Date()
+        save()
+    }
+
+    func removeTrack(_ trackID: String, from playlistID: String) {
+        guard let index = playlists.firstIndex(where: { $0.id == playlistID }) else { return }
+        playlists[index].tracks.removeAll { $0.id == trackID }
+        playlists[index].updatedAt = Date()
+        save()
+    }
+
+    func replaceAll(_ newPlaylists: [UserPlaylist]) {
+        playlists = newPlaylists
+        save()
+    }
+
+    func tracks(in playlist: UserPlaylist) -> [MusicTrack] {
+        playlist.tracks.map(\.musicTrack)
+    }
+
+    private func save() {
+        guard let data = try? JSONEncoder().encode(playlists) else { return }
+        try? data.write(to: fileURL, options: [.atomic])
+    }
+}
+
+// MARK: - LX sync server (v4, playlists)
+
+private struct LXSyncKeyInfo: Codable {
+    var clientId: String
+    var key: String
+    var serverName: String
+}
+
+private enum SyncMode {
+    case pull
+    case push
+
+    var clientMode: String {
+        switch self {
+        case .pull: return "overwrite_remote_local_full"
+        case .push: return "overwrite_local_remote_full"
+        }
+    }
+}
+
+private enum SyncCrypto {
+    static func md5Hex(_ text: String) -> String {
+        Insecure.MD5.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func aesKey(password: String) -> Data {
+        let hex = md5Hex(password)
+        return Data(String(hex.prefix(16)).utf8)
+    }
+
+    static func aesECB(_ data: Data, key: Data, decrypt: Bool = false) -> Data? {
+        var output = Data(count: data.count + kCCBlockSizeAES128)
+        let outputCount = output.count
+        var moved = 0
+        let options = CCOptions(kCCOptionECBMode | kCCOptionPKCS7Padding)
+        let status = data.withUnsafeBytes { dataPtr in
+            key.withUnsafeBytes { keyPtr in
+                output.withUnsafeMutableBytes { outPtr in
+                    CCCrypt(
+                        CCOperation(decrypt ? kCCDecrypt : kCCEncrypt),
+                        CCAlgorithm(kCCAlgorithmAES),
+                        options,
+                        keyPtr.baseAddress,
+                        key.count,
+                        nil,
+                        dataPtr.baseAddress,
+                        data.count,
+                        outPtr.baseAddress,
+                        outputCount,
+                        &moved
+                    )
+                }
+            }
+        }
+        guard status == kCCSuccess else { return nil }
+        return output.prefix(moved)
+    }
+
+    static func makeRSAKeyPair() -> (publicKeyBase64: String, privateKey: SecKey)? {
+        let attributes: [CFString: Any] = [
+            kSecAttrKeyType: kSecAttrKeyTypeRSA,
+            kSecAttrKeySizeInBits: 2048,
+            kSecPrivateKeyAttrs: [kSecAttrIsPermanent: false],
+        ]
+        var error: Unmanaged<CFError>?
+        guard let privateKey = SecKeyCreateRandomKey(attributes as CFDictionary, &error),
+              let publicKey = SecKeyCopyPublicKey(privateKey),
+              let pkcs1 = SecKeyCopyExternalRepresentation(publicKey, &error) as Data? else { return nil }
+        // 2048-bit RSA SPKI header
+        let header = Data([
+            0x30, 0x82, 0x01, 0x22, 0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86,
+            0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00, 0x03, 0x82, 0x01, 0x0f, 0x00,
+        ])
+        return ((header + pkcs1).base64EncodedString(), privateKey)
+    }
+
+    static func rsaDecrypt(_ data: Data, privateKey: SecKey) -> Data? {
+        var error: Unmanaged<CFError>?
+        return SecKeyCreateDecryptedData(privateKey, .rsaEncryptionOAEPSHA1, data as CFData, &error) as Data?
+    }
+}
+
+private enum Gzip {
+    static func decompress(_ data: Data) -> Data? {
+        guard !data.isEmpty else { return nil }
+        var stream = z_stream()
+        var status = inflateInit2_(&stream, 16 + MAX_WBITS, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size))
+        guard status == Z_OK else { return nil }
+        defer { inflateEnd(&stream) }
+        var output = Data()
+        var buffer = [UInt8](repeating: 0, count: 32768)
+        let bufferCount = buffer.count
+        data.withUnsafeBytes { input in
+            stream.next_in = UnsafeMutablePointer<Bytef>(mutating: input.bindMemory(to: Bytef.self).baseAddress)
+            stream.avail_in = uInt(data.count)
+            repeat {
+                let written = buffer.withUnsafeMutableBytes { ptr -> Int in
+                    stream.next_out = ptr.bindMemory(to: Bytef.self).baseAddress
+                    stream.avail_out = uInt(bufferCount)
+                    status = inflate(&stream, Z_NO_FLUSH)
+                    return bufferCount - Int(stream.avail_out)
+                }
+                if written > 0 { output.append(buffer, count: written) }
+            } while status == Z_OK
+        }
+        return status == Z_STREAM_END ? output : nil
+    }
+}
+
+private enum LXSyncError: LocalizedError {
+    case message(String)
+    var errorDescription: String? {
+        switch self {
+        case .message(let text): return text
+        }
+    }
+}
+
+private final class LXSyncClient {
+    private let baseURL: URL
+    private let password: String
+    private let mode: SyncMode
+    private let localData: [String: Any]
+    private let session: URLSession
+    private var receivedData: [String: Any]?
+    private var finished = false
+
+    init(serverURL: String, password: String, mode: SyncMode, localData: [String: Any]) throws {
+        let trimmed = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            throw LXSyncError.message("请填写 http(s) 同步服务器地址")
+        }
+        baseURL = url
+        self.password = password
+        self.mode = mode
+        self.localData = localData
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 20
+        configuration.timeoutIntervalForResource = 30
+        session = URLSession(configuration: configuration)
+    }
+
+    func run() async throws -> [String: Any]? {
+        let keyInfo = try await authenticate()
+        try await connectAndSync(keyInfo: keyInfo)
+        return receivedData
+    }
+
+    private func authenticate() async throws -> LXSyncKeyInfo {
+        let hello = try await http(path: "/hello")
+        guard hello.hasPrefix("Hello~::^-^::~") else {
+            throw LXSyncError.message("不是 LX 同步服务器")
+        }
+        let idText = try await http(path: "/id")
+        guard idText.hasPrefix("OjppZDo6") else {
+            throw LXSyncError.message("无法获取同步服务器 ID")
+        }
+        guard let pair = SyncCrypto.makeRSAKeyPair() else {
+            throw LXSyncError.message("无法生成 RSA 密钥")
+        }
+        let key = SyncCrypto.aesKey(password: password)
+        let message = "lx-music auth::\n\(pair.publicKeyBase64)\nLX Music iOS\nlx_music_mobile"
+        guard let encrypted = SyncCrypto.aesECB(Data(message.utf8), key: key),
+              let response = try? await http(path: "/ah", method: "POST", headers: ["m": encrypted.base64EncodedString()]),
+              let responseData = Data(base64Encoded: response) else {
+            throw LXSyncError.message("同步服务器认证失败")
+        }
+        guard let decrypted = SyncCrypto.rsaDecrypt(responseData, privateKey: pair.privateKey),
+              let info = try? JSONDecoder().decode(LXSyncKeyInfo.self, from: decrypted) else {
+            throw LXSyncError.message("同步服务器认证失败")
+        }
+        return info
+    }
+
+    private func connectAndSync(keyInfo: LXSyncKeyInfo) async throws {
+        var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)
+        components?.scheme = baseURL.scheme == "https" ? "wss" : "ws"
+        var path = components?.path ?? ""
+        if path.hasSuffix("/") { path.removeLast() }
+        components?.path = path + "/socket"
+        guard let key = Data(base64Encoded: keyInfo.key),
+              let tokenData = SyncCrypto.aesECB(Data("lx-music connect".utf8), key: key) else {
+            throw LXSyncError.message("同步连接密钥无效")
+        }
+        let encodedClient = keyInfo.clientId.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+        let encodedToken = tokenData.base64EncodedString().addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+        components?.percentEncodedQuery = "i=\(encodedClient)&t=\(encodedToken)"
+        guard let url = components?.url else { throw LXSyncError.message("同步连接地址无效") }
+        let socket = session.webSocketTask(with: url)
+        socket.resume()
+        defer { socket.cancel(with: .normalClosure, reason: nil) }
+
+        let deadline = Date().addingTimeInterval(25)
+        while !finished && Date() < deadline {
+            let message: URLSessionWebSocketTask.Message
+            do {
+                message = try await socket.receive()
+            } catch {
+                throw LXSyncError.message("同步连接失败：\(error.localizedDescription)")
+            }
+            let text: String
+            switch message {
+            case .string(let value): text = value
+            case .data(let data): text = String(data: data, encoding: .utf8) ?? ""
+            @unknown default: continue
+            }
+            if text == "ping" || text.isEmpty { continue }
+            var payloadText = text
+            if text.hasPrefix("cg_") {
+                guard let compressed = Data(base64Encoded: String(text.dropFirst(3))),
+                      let decompressed = Gzip.decompress(compressed),
+                      let decoded = String(data: decompressed, encoding: .utf8) else { continue }
+                payloadText = decoded
+            }
+            guard let data = payloadText.data(using: .utf8),
+                  let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
+            if try await handle(object, socket: socket) { break }
+        }
+        if !finished {
+            throw LXSyncError.message("同步超时")
+        }
+    }
+
+    private func handle(_ object: [String: Any], socket: URLSessionWebSocketTask) async throws -> Bool {
+        guard let name = object["name"] as? String,
+              let path = object["path"] as? [String], !path.isEmpty else { return false }
+        let action = path.joined(separator: ".")
+        let arguments = object["data"] as? [Any] ?? []
+        var result: Any = NSNull()
+        switch action {
+        case "getEnabledFeatures":
+            result = ["list": true, "dislike": false]
+        case "list_sync_get_md5":
+            result = SyncCrypto.md5Hex(canonicalJSON(localData))
+        case "list_sync_get_sync_mode":
+            result = mode.clientMode
+        case "list_sync_get_list_data":
+            result = localData
+        case "list_sync_set_list_data":
+            if let data = arguments.first as? [String: Any] {
+                receivedData = data
+            }
+            result = NSNull()
+        case "list_sync_finished":
+            result = NSNull()
+        case "finished":
+            finished = true
+            result = NSNull()
+        case "onListSyncAction":
+            if let actionData = arguments.first as? [String: Any],
+               (actionData["action"] as? String) == "list_data_overwrite",
+               let data = actionData["data"] as? [String: Any] {
+                receivedData = data
+            }
+            result = NSNull()
+        default:
+            result = NSNull()
+        }
+        let response: [String: Any] = ["name": name, "error": NSNull(), "data": result]
+        guard let responseData = try? JSONSerialization.data(withJSONObject: response),
+              let text = String(data: responseData, encoding: .utf8) else { return false }
+        try await socket.send(.string(text))
+        return finished
+    }
+
+    private func http(path: String, method: String = "GET", headers: [String: String] = [:]) async throws -> String {
+        var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)
+        var prefix = components?.path ?? ""
+        if prefix.hasSuffix("/") { prefix.removeLast() }
+        components?.path = prefix + path
+        guard let url = components?.url else { throw LXSyncError.message("同步地址无效") }
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.timeoutInterval = 20
+        for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
+              let text = String(data: data, encoding: .utf8) else {
+            let code = (response as? HTTPURLResponse)?.statusCode ?? -1
+            throw LXSyncError.message("同步服务器返回 HTTP \(code)")
+        }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func canonicalJSON(_ object: [String: Any]) -> String {
+        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]),
+              let text = String(data: data, encoding: .utf8) else { return "{}" }
+        return text
+    }
+}
+
+@MainActor
+final class LXSyncManager: ObservableObject {
+    @Published var serverURL: String {
+        didSet { UserDefaults.standard.set(serverURL, forKey: "lx.sync.serverURL") }
+    }
+    @Published var password = ""
+    @Published var status = ""
+    @Published var errorMessage: String?
+    @Published private(set) var isSyncing = false
+
+    init() {
+        serverURL = UserDefaults.standard.string(forKey: "lx.sync.serverURL") ?? ""
+    }
+
+    func pull(store: PlaylistStore) async {
+        await sync(store: store, mode: .pull)
+    }
+
+    func push(store: PlaylistStore) async {
+        await sync(store: store, mode: .push)
+    }
+
+    func dismissError() { errorMessage = nil }
+
+    private func sync(store: PlaylistStore, mode: SyncMode) async {
+        guard !isSyncing else { return }
+        guard !password.isEmpty else {
+            errorMessage = "请填写同步服务器密码"
+            return
+        }
+        isSyncing = true
+        status = "连接同步服务器…"
+        defer { isSyncing = false }
+        do {
+            let client = try LXSyncClient(
+                serverURL: serverURL,
+                password: password,
+                mode: mode,
+                localData: localListData(store: store)
+            )
+            let remote = try await client.run()
+            switch mode {
+            case .pull:
+                if let remote {
+                    applyRemote(remote, store: store)
+                    status = "已从服务器同步歌单（\(store.playlists.count) 个）"
+                } else {
+                    status = "服务器没有歌单数据，本机保持不变"
+                }
+            case .push:
+                status = "已上传本机歌单（\(store.playlists.count) 个）"
+            }
+        } catch {
+            status = ""
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func localListData(store: PlaylistStore) -> [String: Any] {
+        let defaults = storedExtras("lx.sync.defaultList")
+        let love = storedExtras("lx.sync.loveList")
+        var userList: [[String: Any]] = []
+        for playlist in store.playlists {
+            var tracks: [[String: Any]] = []
+            for saved in playlist.tracks {
+                guard let data = saved.payloadJSON.data(using: .utf8),
+                      var dictionary = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
+                dictionary["id"] = saved.id
+                dictionary["name"] = saved.name
+                dictionary["singer"] = saved.singer
+                dictionary["source"] = saved.platform.rawValue
+                dictionary["songmid"] = saved.songmid
+                dictionary["interval"] = saved.interval
+                dictionary["albumName"] = saved.albumName
+                dictionary["albumId"] = saved.albumId
+                if let image = saved.imageURLString { dictionary["img"] = image }
+                tracks.append(dictionary)
+            }
+            userList.append([
+                "id": playlist.id,
+                "name": playlist.name,
+                "locationUpdateTime": Int(playlist.updatedAt.timeIntervalSince1970 * 1000),
+                "list": tracks,
+            ])
+        }
+        return [
+            "defaultList": defaults,
+            "loveList": love,
+            "userList": userList,
+        ]
+    }
+
+    private func applyRemote(_ data: [String: Any], store: PlaylistStore) {
+        saveExtras(data["defaultList"], key: "lx.sync.defaultList")
+        saveExtras(data["loveList"], key: "lx.sync.loveList")
+        guard let userList = data["userList"] as? [[String: Any]] else { return }
+        var playlists: [UserPlaylist] = []
+        for item in userList {
+            guard let name = item["name"] as? String, !name.isEmpty,
+                  let list = item["list"] as? [[String: Any]] else { continue }
+            let id = stringValue(item["id"])
+            let updatedAt: Date
+            if let time = item["locationUpdateTime"] as? NSNumber {
+                updatedAt = Date(timeIntervalSince1970: time.doubleValue / 1000)
+            } else {
+                updatedAt = Date()
+            }
+            let tracks = list.compactMap { SavedTrack(remote: $0) }
+            playlists.append(UserPlaylist(
+                id: id.isEmpty ? UUID().uuidString : id,
+                name: name,
+                tracks: tracks,
+                createdAt: updatedAt,
+                updatedAt: updatedAt
+            ))
+        }
+        store.replaceAll(playlists)
+    }
+
+    private func storedExtras(_ key: String) -> [[String: Any]] {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let array = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
+        return array
+    }
+
+    private func saveExtras(_ value: Any?, key: String) {
+        guard let value, JSONSerialization.isValidJSONObject(value),
+              let data = try? JSONSerialization.data(withJSONObject: value) else { return }
+        UserDefaults.standard.set(data, forKey: key)
+    }
+}
+
+extension SavedTrack {
+    init?(remote: [String: Any]) {
+        let source = stringValue(remote["source"])
+        guard let platform = MusicPlatform(rawValue: source),
+              let songmid = (remote["songmid"] as? String) ?? (remote["songmid"] as? NSNumber)?.stringValue,
+              !songmid.isEmpty else { return nil }
+        let id = stringValue(remote["id"])
+        self.id = id.isEmpty ? "\(platform.rawValue)_\(songmid)" : id
+        self.platform = platform
+        self.songmid = songmid
+        name = stringValue(remote["name"])
+        singer = stringValue(remote["singer"])
+        albumName = stringValue(remote["albumName"])
+        albumId = stringValue(remote["albumId"])
+        interval = stringValue(remote["interval"])
+        imageURLString = stringValue(remote["img"])
+        if let data = try? JSONSerialization.data(withJSONObject: remote),
+           let text = String(data: data, encoding: .utf8) {
+            payloadJSON = text
+        } else {
+            payloadJSON = "{}"
+        }
     }
 }

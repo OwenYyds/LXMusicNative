@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 struct SearchService {
     static let shared = SearchService()
@@ -22,6 +23,8 @@ struct SearchService {
             return try await searchKW(keyword: keyword, page: page, limit: limit)
         case .kg:
             return try await searchKG(keyword: keyword, page: page, limit: limit)
+        case .tx, .wy:
+            throw AppError.message("同步歌单中的 \(platform.title) 歌曲可播放，但当前搜索只支持 KW/KG")
         }
     }
 
@@ -249,6 +252,7 @@ final class CoverService {
 
     private var cache: [String: URL] = [:]
     private var failed: Set<String> = []
+    private let imageCache = NSCache<NSString, UIImage>()
     private let session: URLSession
 
     private init() {
@@ -256,6 +260,33 @@ final class CoverService {
         configuration.timeoutIntervalForRequest = 10
         configuration.timeoutIntervalForResource = 15
         session = URLSession(configuration: configuration)
+    }
+
+    func clearCache() {
+        cache.removeAll()
+        failed.removeAll()
+        imageCache.removeAllObjects()
+    }
+
+    func image(for track: MusicTrack) async -> UIImage? {
+        let key = track.id as NSString
+        if let cached = imageCache.object(forKey: key) { return cached }
+        if let local = track.localCoverURL, let image = UIImage(contentsOfFile: local.path) {
+            imageCache.setObject(image, forKey: key)
+            return image
+        }
+        let sourceURL: URL?
+        if let imageURL = track.imageURL {
+            sourceURL = imageURL
+        } else {
+            sourceURL = await coverURL(for: track)
+        }
+        guard let url = sourceURL else { return nil }
+        guard let (data, response) = try? await session.data(from: url),
+              let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
+              let image = UIImage(data: data) else { return nil }
+        imageCache.setObject(image, forKey: key)
+        return image
     }
 
     /// KW 搜索结果没有封面字段，需要通过 rid 换取图片地址；KG 已在结果里。
