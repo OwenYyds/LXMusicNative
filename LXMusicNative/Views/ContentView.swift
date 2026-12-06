@@ -560,3 +560,203 @@ struct AddToPlaylistView: View {
         }
     }
 }
+
+// MARK: - Charts
+
+struct ChartsView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var platform: MusicPlatform = .kw
+    @State private var path: [ChartBoard] = []
+
+    private var boards: [ChartBoard] { ChartService.shared.boards(for: platform) }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            VStack(spacing: 0) {
+                Picker("平台", selection: $platform) {
+                    ForEach(ChartService.chartPlatforms) { item in
+                        Text(item.title).tag(item)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+
+                List(boards) { board in
+                    NavigationLink(value: board) {
+                        HStack(spacing: 12) {
+                            Image(systemName: "chart.bar.fill")
+                                .foregroundStyle(Color.accentColor)
+                                .frame(width: 28)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(board.name)
+                                Text(board.platform.title)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                .listStyle(.plain)
+            }
+            .navigationDestination(for: ChartBoard.self) { board in
+                ChartSongsView(board: board)
+            }
+            .navigationTitle("音乐排行榜")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("关闭") { dismiss() }
+                }
+            }
+            .task {
+                #if DEBUG
+                var debugPlatform = platform
+                if let value = ProcessInfo.processInfo.environment["LX_AUTO_CHART_PLATFORM"],
+                   let selected = MusicPlatform(rawValue: value) {
+                    platform = selected
+                    debugPlatform = selected
+                }
+                if ProcessInfo.processInfo.environment["LX_AUTO_OPEN_CHART"] == "1",
+                   let first = ChartService.shared.boards(for: debugPlatform).first {
+                    path = [first]
+                }
+                #endif
+            }
+        }
+    }
+}
+
+struct ChartSongsView: View {
+    let board: ChartBoard
+    @EnvironmentObject private var coordinator: PlaybackCoordinator
+    @EnvironmentObject private var sources: SourceManager
+    @EnvironmentObject private var downloads: DownloadManager
+    @EnvironmentObject private var playlists: PlaylistStore
+    @EnvironmentObject private var player: PlayerEngine
+
+    @State private var tracks: [MusicTrack] = []
+    @State private var isLoading = false
+    @State private var errorMessage: String?
+    @State private var trackForPlaylist: MusicTrack?
+    @State private var downloadingID: String?
+
+    var body: some View {
+        List {
+            ForEach(tracks) { track in
+                row(track)
+            }
+            if isLoading {
+                HStack { Spacer(); ProgressView(); Spacer() }
+            }
+        }
+        .listStyle(.plain)
+        .contentMargins(.bottom, 90, for: .scrollContent)
+        .navigationTitle("\(board.platform.title) · \(board.name)")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    playAll()
+                } label: {
+                    Image(systemName: "play.fill")
+                }
+                .disabled(tracks.isEmpty)
+            }
+        }
+        .task { await load() }
+        .sheet(item: $trackForPlaylist) { track in
+            AddToPlaylistView(track: track)
+                .environmentObject(playlists)
+        }
+        .alert("排行榜加载失败", isPresented: Binding(
+            get: { errorMessage != nil },
+            set: { if !$0 { errorMessage = nil } }
+        )) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(errorMessage ?? "")
+        }
+    }
+
+    private func row(_ track: MusicTrack) -> some View {
+        HStack(spacing: 12) {
+            TrackCover(track: track, size: 52, cornerRadius: 8)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(track.name).lineLimit(1)
+                Text(track.subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer()
+            Button {
+                Task { await download(track) }
+            } label: {
+                if downloadingID == track.id {
+                    ProgressView()
+                } else {
+                    Image(systemName: isDownloaded(track) ? "checkmark.circle.fill" : "arrow.down.circle")
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(downloadingID != nil)
+            Button {
+                Task { await coordinator.play(track: track, queue: tracks) }
+            } label: {
+                Image(systemName: player.current?.id == track.id && player.isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                    .font(.title2)
+            }
+            .buttonStyle(.plain)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if player.current?.id == track.id {
+                player.toggle()
+            } else {
+                Task { await coordinator.play(track: track, queue: tracks) }
+            }
+        }
+        .contextMenu {
+            Button {
+                trackForPlaylist = track
+            } label: {
+                Label("添加到歌单", systemImage: "text.badge.plus")
+            }
+        }
+    }
+
+    private func playAll() {
+        guard let first = tracks.first else { return }
+        Task { await coordinator.play(track: first, queue: tracks) }
+    }
+
+    private func load() async {
+        guard tracks.isEmpty, !isLoading else { return }
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            tracks = try await ChartService.shared.songs(for: board)
+            DebugLog.write("[CHART] \(board.platform.rawValue) \(board.name) count=\(tracks.count)")
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func isDownloaded(_ track: MusicTrack) -> Bool {
+        downloads.records.contains {
+            $0.id == track.id || ($0.platform == track.platform && $0.songmid == track.songmid)
+        }
+    }
+
+    private func download(_ track: MusicTrack) async {
+        guard downloadingID == nil else { return }
+        downloadingID = track.id
+        defer { downloadingID = nil }
+        await sources.reloadIfNeeded()
+        await downloads.download(track: track, source: sources)
+        if let error = downloads.errorMessage {
+            errorMessage = error
+        }
+    }
+}

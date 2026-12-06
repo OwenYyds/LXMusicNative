@@ -14,7 +14,7 @@ enum MusicPlatform: String, CaseIterable, Identifiable, Codable {
     case wy
     case mg
 
-    static let searchable: [MusicPlatform] = [.kw, .kg]
+    static let searchable: [MusicPlatform] = [.kw, .kg, .tx, .wy, .mg]
 
     var id: String { rawValue }
 
