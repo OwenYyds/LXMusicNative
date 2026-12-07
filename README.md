@@ -21,6 +21,7 @@
 - 下载保存在 App 容器，同一 Bundle ID 重新自签不会丢失
 - 后台音频、锁屏/控制中心基础控制、Now Playing 封面
 - 锁屏/控制中心使用系统 Now Playing（Apple 官方播放器样式）显示封面；封面写入 `MPMediaItemPropertyArtwork`，灵动岛复用系统 Now Playing 封面，不额外添加 Live Activity 小组件
+- 系统 Now Playing 支持播放/暂停、上一曲、下一曲和拖动进度
 - 自定义歌单：新建/删除、添加歌曲、歌单详情、按歌单队列播放
 - LX 数据同步：连接 LX 同步服务器（协议 v4），拉取/上传自定义歌单；兼容 LX MusicInfo 的 `meta.songId`/`meta.hash`/`meta.picUrl` 结构
 - 歌单歌曲若已有下载文件，播放时优先使用本地文件

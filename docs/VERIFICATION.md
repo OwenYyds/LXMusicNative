@@ -251,6 +251,15 @@ GET http://songsearch.kugou.com/song_search_v2?platform=AndroidFilter&keyword=�
 
 ---
 
+## 6.9 系统 Now Playing 上一曲/下一曲（2026-12-07）
+
+- 注册并启用 `MPRemoteCommandCenter.nextTrackCommand`、`previousTrackCommand`，回调到 `PlaybackCoordinator`。
+- 注册 `changePlaybackPositionCommand`，支持锁屏/控制中心拖动进度。
+- Now Playing 写入 `MPNowPlayingInfoPropertyPlaybackQueueIndex`、`MPNowPlayingInfoPropertyPlaybackQueueCount`，系统可显示队列位置。
+- 播放/暂停、上一曲、下一曲和拖动进度都走同一套队列逻辑。
+
+---
+
 ## 7. 已知限制
 
 - 只实现 KW/KG 搜索；播放依赖音源。
