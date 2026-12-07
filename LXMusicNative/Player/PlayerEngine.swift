@@ -14,6 +14,8 @@ final class PlayerEngine: NSObject, ObservableObject {
     @Published var progress: Double = 0
     @Published var errorMessage: String?
 
+    var onPlaybackFinished: (() -> Void)?
+    private var hasFinished = false
     private var player: AVPlayer?
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
@@ -51,6 +53,7 @@ final class PlayerEngine: NSObject, ObservableObject {
         artworkImage = nil
         duration = track.duration
         progress = 0
+        hasFinished = false
         isLoading = true
         isPlaying = true
         errorMessage = nil
@@ -86,6 +89,10 @@ final class PlayerEngine: NSObject, ObservableObject {
                 let seconds = CMTimeGetSeconds(time)
                 if self.duration > 0, seconds.isFinite {
                     self.progress = min(max(seconds / self.duration, 0), 1)
+                    if self.isPlaying, !self.hasFinished, self.player?.currentItem === item,
+                       seconds >= self.duration - 0.15 {
+                        self.finishPlayback()
+                    }
                 }
                 self.updateNowPlaying(elapsed: seconds.isFinite ? seconds : 0)
             }
@@ -97,15 +104,22 @@ final class PlayerEngine: NSObject, ObservableObject {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
-                self?.isPlaying = false
-                self?.progress = 1
-                self?.updateNowPlaying(elapsed: self?.duration ?? 0)
+                guard let self, self.player?.currentItem === item else { return }
+                self.finishPlayback()
             }
         }
 
         player.play()
         updateNowPlaying()
         loadArtwork(for: track)
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["LX_AUTO_SEEK_END"] == "1" {
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                self?.seek(to: 0.995)
+            }
+        }
+        #endif
     }
 
     private func loadArtwork(for track: MusicTrack) {
@@ -136,8 +150,13 @@ final class PlayerEngine: NSObject, ObservableObject {
     }
 
     func resume() {
-        guard player != nil else { return }
-        player?.play()
+        guard let player else { return }
+        if hasFinished {
+            hasFinished = false
+            progress = 0
+            player.seek(to: .zero)
+        }
+        player.play()
         isPlaying = true
         updateNowPlaying()
     }
@@ -148,6 +167,7 @@ final class PlayerEngine: NSObject, ObservableObject {
         let time = CMTime(seconds: duration * clamped, preferredTimescale: 600)
         player.seek(to: time)
         progress = clamped
+        if clamped < 1 { hasFinished = false }
         updateNowPlaying(elapsed: duration * clamped)
     }
 
@@ -159,6 +179,7 @@ final class PlayerEngine: NSObject, ObservableObject {
         isLoading = false
         duration = 0
         progress = 0
+        hasFinished = false
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         artworkImage = nil
     }
@@ -177,6 +198,7 @@ final class PlayerEngine: NSObject, ObservableObject {
         endObserver = nil
         player?.pause()
         player = nil
+        hasFinished = false
     }
 
     // MARK: - Audio session / remote
@@ -201,6 +223,16 @@ final class PlayerEngine: NSObject, ObservableObject {
             Task { @MainActor in self?.toggle() }
             return .success
         }
+    }
+
+    private func finishPlayback() {
+        guard !hasFinished else { return }
+        hasFinished = true
+        isPlaying = false
+        progress = 1
+        updateNowPlaying(elapsed: duration)
+        DebugLog.write("[END] \(current?.name ?? "")")
+        onPlaybackFinished?()
     }
 
     private func updateNowPlaying(elapsed: Double? = nil) {
@@ -254,12 +286,17 @@ final class PlaybackCoordinator: ObservableObject {
     private let player: PlayerEngine
     private let sources: SourceManager
     private let downloads: DownloadManager
+    private var isAutoAdvancing = false
 
     init(player: PlayerEngine, sources: SourceManager, downloads: DownloadManager) {
         self.player = player
         self.sources = sources
         self.downloads = downloads
         mode = PlaybackMode(rawValue: UserDefaults.standard.string(forKey: "lx.playbackMode") ?? "") ?? .sequential
+        player.onPlaybackFinished = { [weak self] in
+            guard let self else { return }
+            Task { @MainActor in await self.handleTrackEnded() }
+        }
     }
 
     var currentTrack: MusicTrack? {
@@ -312,6 +349,26 @@ final class PlaybackCoordinator: ObservableObject {
             }
             currentIndex = next
         }
+        await playCurrent()
+    }
+
+    private func handleTrackEnded() async {
+        guard !isAutoAdvancing, !queue.isEmpty else { return }
+        guard let currentTrack, player.current?.id == currentTrack.id else { return }
+        isAutoAdvancing = true
+        defer { isAutoAdvancing = false }
+
+        switch mode {
+        case .sequential:
+            guard currentIndex < queue.count - 1 else { return }
+            currentIndex += 1
+        case .shuffle:
+            guard queue.count > 1 else { return }
+            var next = currentIndex
+            while next == currentIndex { next = Int.random(in: 0..<queue.count) }
+            currentIndex = next
+        }
+        DebugLog.write("[AUTO] next index=\(currentIndex)")
         await playCurrent()
     }
 
