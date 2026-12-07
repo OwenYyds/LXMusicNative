@@ -279,6 +279,7 @@ final class PlaybackCoordinator: ObservableObject {
     @Published private(set) var queue: [MusicTrack] = []
     @Published private(set) var currentIndex = 0
     @Published var errorMessage: String?
+    @Published private(set) var transientMessage: String?
     @Published var mode: PlaybackMode {
         didSet { UserDefaults.standard.set(mode.rawValue, forKey: "lx.playbackMode") }
     }
@@ -287,6 +288,7 @@ final class PlaybackCoordinator: ObservableObject {
     private let sources: SourceManager
     private let downloads: DownloadManager
     private var isAutoAdvancing = false
+    private var transientTask: Task<Void, Never>?
 
     init(player: PlayerEngine, sources: SourceManager, downloads: DownloadManager) {
         self.player = player
@@ -399,37 +401,135 @@ final class PlaybackCoordinator: ObservableObject {
     private func playCurrent() async {
         guard queue.indices.contains(currentIndex) else { return }
         let track = queue[currentIndex]
+        errorMessage = nil
 
         if let record = downloads.records.first(where: {
             $0.id == track.id || ($0.platform == track.platform && $0.songmid == track.songmid)
         }) {
             let fileURL = downloads.fileURL(record)
-            guard FileManager.default.fileExists(atPath: fileURL.path) else {
-                errorMessage = "下载文件不存在，请重新下载"
+            if FileManager.default.fileExists(atPath: fileURL.path) {
+                var localTrack = track
+                localTrack.localCoverURL = downloads.coverURL(record)
+                player.play(
+                    track: localTrack,
+                    url: fileURL,
+                    quality: AudioQuality(rawValue: record.quality) ?? .k128
+                )
                 return
             }
-            var localTrack = track
-            localTrack.localCoverURL = downloads.coverURL(record)
-            player.play(
-                track: localTrack,
-                url: fileURL,
-                quality: AudioQuality(rawValue: record.quality) ?? .k128
-            )
+        }
+
+        guard sources.info != nil else {
+            errorMessage = "请先在「音源」页导入并加载 LX 音源"
             return
         }
 
+        do {
+            try await playOnline(track)
+        } catch {
+            DebugLog.write("[FALLBACK] \(track.name) [\(track.platform.rawValue)] \(error.localizedDescription)")
+            if await tryFallback(from: track) {
+                return
+            }
+            errorMessage = "歌曲当前无法播放：\(error.localizedDescription)"
+        }
+    }
+
+    private func playOnline(_ track: MusicTrack) async throws {
         let preferred = AudioQuality(rawValue: UserDefaults.standard.string(forKey: "lx.preferredQuality") ?? "") ?? .k128
         let allowed = sources.supportedQualities(for: track.platform)
         let quality = track.effectiveQuality(preferred: preferred, allowed: allowed)
-        do {
-            let urlString = try await sources.musicURL(for: track, quality: quality)
-            guard let url = URL(string: urlString) else {
-                throw AppError.message("音源返回的地址无效")
+        let urlString = try await sources.musicURL(for: track, quality: quality)
+        guard let url = URL(string: urlString) else {
+            throw AppError.message("音源返回的地址无效")
+        }
+        DebugLog.write("[URL] \(track.name) [\(quality.rawValue)] -> \(urlString)")
+        player.play(track: track, url: url, quality: quality)
+    }
+
+    private func tryFallback(from original: MusicTrack) async -> Bool {
+        guard let info = sources.info else { return false }
+        let priority: [MusicPlatform] = [.kg, .kw, .tx, .wy, .mg]
+        let platforms = priority.filter {
+            $0 != original.platform && info.sources[$0.rawValue] != nil
+        }
+        guard !platforms.isEmpty else { return false }
+
+        let queries = [
+            "\(original.name) \(original.singer)".trimmingCharacters(in: .whitespacesAndNewlines),
+            original.name,
+        ].filter { !$0.isEmpty }
+
+        for platform in platforms {
+            showTransient("正在尝试 \(platform.title) 音源…", duration: 6)
+            for query in queries {
+                guard let candidates = try? await SearchService.shared.search(
+                    platform: platform, keyword: query, page: 1, limit: 10
+                ) else { continue }
+
+                for candidate in rankFallbackCandidates(candidates, original: original).prefix(5) {
+                    let allowed = sources.supportedQualities(for: candidate.platform)
+                    let quality = candidate.effectiveQuality(preferred: preferredQuality, allowed: allowed)
+                    guard let urlString = try? await sources.musicURL(for: candidate, quality: quality),
+                          let url = URL(string: urlString) else { continue }
+
+                    queue[currentIndex] = candidate
+                    player.play(track: candidate, url: url, quality: quality)
+                    DebugLog.write("[FALLBACK] \(original.platform.rawValue) -> \(candidate.platform.rawValue) \(candidate.name)")
+                    showTransient("已切换到 \(candidate.platform.title) 播放", duration: 2)
+                    return true
+                }
             }
-            DebugLog.write("[URL] \(track.name) [\(quality.rawValue)] -> \(urlString)")
-            player.play(track: track, url: url, quality: quality)
-        } catch {
-            errorMessage = error.localizedDescription
+        }
+        showTransient("其他音源也没有找到可播放版本")
+        return false
+    }
+
+    private var preferredQuality: AudioQuality {
+        AudioQuality(rawValue: UserDefaults.standard.string(forKey: "lx.preferredQuality") ?? "") ?? .k128
+    }
+
+    private func rankFallbackCandidates(_ tracks: [MusicTrack], original: MusicTrack) -> [MusicTrack] {
+        let targetName = normalizedSearchText(original.name)
+        let targetSinger = normalizedSearchText(original.singer)
+        guard !targetName.isEmpty else { return [] }
+        return tracks.compactMap { candidate -> (MusicTrack, Int)? in
+            let name = normalizedSearchText(candidate.name)
+            guard !name.isEmpty else { return nil }
+            var score = 0
+            if name == targetName {
+                score += 100
+            } else if name.contains(targetName) || targetName.contains(name) {
+                score += 50
+            } else {
+                return nil
+            }
+            let singer = normalizedSearchText(candidate.singer)
+            if !targetSinger.isEmpty, !singer.isEmpty {
+                if singer == targetSinger { score += 30 }
+                else if singer.contains(targetSinger) || targetSinger.contains(singer) { score += 15 }
+            }
+            let delta = abs(candidate.duration - original.duration)
+            if delta > 0, delta <= 5 { score += 10 }
+            else if delta > 60 { score -= 10 }
+            return (candidate, score)
+        }
+        .sorted { $0.1 > $1.1 }
+        .map(\.0)
+    }
+
+    private func normalizedSearchText(_ text: String) -> String {
+        let allowed = CharacterSet.alphanumerics
+        return String(text.lowercased().unicodeScalars.filter { allowed.contains($0) })
+    }
+
+    private func showTransient(_ message: String, duration: TimeInterval = 2.5) {
+        transientTask?.cancel()
+        transientMessage = message
+        transientTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(duration * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            self?.transientMessage = nil
         }
     }
 }

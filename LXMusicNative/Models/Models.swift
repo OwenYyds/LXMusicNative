@@ -527,6 +527,29 @@ final class PlaylistStore: ObservableObject {
             playlists = decoded
         }
         #if DEBUG
+        if ProcessInfo.processInfo.environment["LX_AUTO_SEED_MG"] == "1",
+           !playlists.contains(where: { $0.name == "MG回退测试" }) {
+            let track = MusicTrack(
+                platform: .mg,
+                songmid: "1140505222",
+                name: "圣诞星",
+                singer: "周杰伦",
+                albumName: "圣诞星",
+                albumId: "1140505221",
+                interval: "03:30",
+                imageURL: nil,
+                payload: [
+                    "source": "mg", "songmid": "1140505222", "name": "圣诞星",
+                    "singer": "周杰伦", "albumName": "圣诞星", "albumId": "1140505221",
+                    "interval": "03:30", "copyrightId": "60054704965",
+                    "types": [["type": "128k", "size": ""]],
+                    "_types": ["128k": ["size": ""]], "typeUrl": [String: Any](),
+                    "meta": ["songId": "1140505222", "albumName": "圣诞星", "copyrightId": "60054704965"],
+                ]
+            )
+            let playlist = create(name: "MG回退测试")
+            add(track, to: playlist.id)
+        }
         if ProcessInfo.processInfo.environment["LX_AUTO_SEED_PLAYLIST"] == "1", playlists.isEmpty {
             let track = MusicTrack(
                 platform: .kw,
