@@ -241,6 +241,16 @@ GET http://songsearch.kugou.com/song_search_v2?platform=AndroidFilter&keyword=�
 
 ---
 
+## 6.8 系统 Now Playing 封面（2026-12-07）
+
+- 修复 `MPNowPlayingInfoCenter` 只设置标题/歌手、没有设置 `MPMediaItemPropertyArtwork` 的问题。
+- 封面异步加载完成后写入 `MPMediaItemArtwork`，并立即刷新 Now Playing。
+- 增加当前曲目校验，避免快速切歌时旧封面覆盖新歌。
+- 实测日志：`[ART] loaded 500x500` → `[ART] nowPlayingArtwork=true`。
+- 系统锁屏/控制中心显示封面；不使用额外 Live Activity 小组件。
+
+---
+
 ## 7. 已知限制
 
 - 只实现 KW/KG 搜索；播放依赖音源。
