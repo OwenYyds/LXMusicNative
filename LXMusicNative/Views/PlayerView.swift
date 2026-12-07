@@ -91,6 +91,15 @@ struct PlayerView: View {
                     }
                 }
         )
+        .overlay(alignment: .top) {
+            if let message = coordinator.transientMessage {
+                PlaybackToastBanner(message: message)
+                    .padding(.top, 46)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .allowsHitTesting(false)
+            }
+        }
+        .animation(.easeInOut(duration: 0.22), value: coordinator.transientMessage)
         .statusBarHidden(false)
         .task {
             #if DEBUG

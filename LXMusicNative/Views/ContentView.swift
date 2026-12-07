@@ -35,6 +35,32 @@ struct ContentView: View {
                 if tab == "sources" { selectedTab = 3 }
                 if tab == "settings" { selectedTab = 4 }
             }
+            if ProcessInfo.processInfo.environment["LX_AUTO_TEST_FALLBACK"] == "1" {
+                await sources.reloadIfNeeded()
+                for _ in 0..<20 where sources.info == nil {
+                    try? await Task.sleep(nanoseconds: 300_000_000)
+                    await sources.reloadIfNeeded()
+                }
+                let track = MusicTrack(
+                    platform: .mg,
+                    songmid: "1140505222",
+                    name: "圣诞星",
+                    singer: "周杰伦",
+                    albumName: "圣诞星",
+                    albumId: "1140505221",
+                    interval: "03:30",
+                    imageURL: nil,
+                    payload: [
+                        "source": "mg", "songmid": "1140505222", "name": "圣诞星",
+                        "singer": "周杰伦", "albumName": "圣诞星", "albumId": "1140505221",
+                        "interval": "03:30", "copyrightId": "60054704965",
+                        "types": [["type": "128k", "size": ""]],
+                        "_types": ["128k": ["size": ""]], "typeUrl": [String: Any](),
+                        "meta": ["songId": "1140505222", "albumName": "圣诞星", "copyrightId": "60054704965"],
+                    ]
+                )
+                await coordinator.play(track: track, queue: [track])
+            }
             #endif
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -44,6 +70,15 @@ struct ContentView: View {
                     .padding(.bottom, 58)
             }
         }
+        .overlay(alignment: .top) {
+            if let message = coordinator.transientMessage {
+                PlaybackToastBanner(message: message)
+                    .padding(.top, 10)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .allowsHitTesting(false)
+            }
+        }
+        .animation(.easeInOut(duration: 0.22), value: coordinator.transientMessage)
         .onChange(of: player.current?.id) { _, _ in
             #if DEBUG
             if ProcessInfo.processInfo.environment["LX_AUTO_OPEN_PLAYER"] == "1", player.current != nil {
@@ -758,5 +793,23 @@ struct ChartSongsView: View {
         if let error = downloads.errorMessage {
             errorMessage = error
         }
+    }
+}
+
+
+struct PlaybackToastBanner: View {
+    let message: String
+
+    var body: some View {
+        Text(message)
+            .font(.footnote.weight(.medium))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(
+                Capsule()
+                    .stroke(Color.primary.opacity(0.10), lineWidth: 0.5)
+            )
+            .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
     }
 }
