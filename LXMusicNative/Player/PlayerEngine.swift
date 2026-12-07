@@ -15,6 +15,10 @@ final class PlayerEngine: NSObject, ObservableObject {
     @Published var errorMessage: String?
 
     var onPlaybackFinished: (() -> Void)?
+    var onNextCommand: (() -> Void)?
+    var onPreviousCommand: (() -> Void)?
+    var nowPlayingQueueIndex: Int?
+    var nowPlayingQueueCount: Int?
     private var hasFinished = false
     private var player: AVPlayer?
     private var timeObserver: Any?
@@ -226,6 +230,27 @@ final class PlayerEngine: NSObject, ObservableObject {
             Task { @MainActor in self?.toggle() }
             return .success
         }
+        center.nextTrackCommand.isEnabled = true
+        center.nextTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.onNextCommand?() }
+            return .success
+        }
+        center.previousTrackCommand.isEnabled = true
+        center.previousTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.onPreviousCommand?() }
+            return .success
+        }
+        center.changePlaybackPositionCommand.isEnabled = true
+        center.changePlaybackPositionCommand.addTarget { [weak self] event in
+            guard let self, let event = event as? MPChangePlaybackPositionCommandEvent else {
+                return .commandFailed
+            }
+            Task { @MainActor in
+                guard self.duration > 0 else { return }
+                self.seek(to: event.positionTime / self.duration)
+            }
+            return .success
+        }
     }
 
     private func finishPlayback() {
@@ -249,6 +274,12 @@ final class PlayerEngine: NSObject, ObservableObject {
             MPNowPlayingInfoPropertyElapsedPlaybackTime: time,
             MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0,
         ]
+        if let nowPlayingQueueIndex {
+            info[MPNowPlayingInfoPropertyPlaybackQueueIndex] = nowPlayingQueueIndex
+        }
+        if let nowPlayingQueueCount {
+            info[MPNowPlayingInfoPropertyPlaybackQueueCount] = nowPlayingQueueCount
+        }
         if let artworkImage {
             info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: artworkImage.size) { _ in
                 artworkImage
@@ -306,6 +337,14 @@ final class PlaybackCoordinator: ObservableObject {
         player.onPlaybackFinished = { [weak self] in
             guard let self else { return }
             Task { @MainActor in await self.handleTrackEnded() }
+        }
+        player.onNextCommand = { [weak self] in
+            guard let self else { return }
+            Task { @MainActor in await self.next() }
+        }
+        player.onPreviousCommand = { [weak self] in
+            guard let self else { return }
+            Task { @MainActor in await self.previous() }
         }
     }
 
@@ -410,6 +449,8 @@ final class PlaybackCoordinator: ObservableObject {
         guard queue.indices.contains(currentIndex) else { return }
         let track = queue[currentIndex]
         errorMessage = nil
+        player.nowPlayingQueueIndex = currentIndex
+        player.nowPlayingQueueCount = queue.count
 
         if let record = downloads.records.first(where: {
             $0.id == track.id || ($0.platform == track.platform && $0.songmid == track.songmid)
