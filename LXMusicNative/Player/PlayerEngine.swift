@@ -128,9 +128,12 @@ final class PlayerEngine: NSObject, ObservableObject {
                 DebugLog.write("[ART] none")
                 return
             }
+            guard self.current?.id == track.id else { return }
             self.artworkImage = image
             DebugLog.write("[ART] loaded \(Int(image.size.width))x\(Int(image.size.height))")
             self.updateNowPlaying()
+            let hasNowPlayingArtwork = MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyArtwork] != nil
+            DebugLog.write("[ART] nowPlayingArtwork=\(hasNowPlayingArtwork)")
         }
     }
 
@@ -238,7 +241,7 @@ final class PlayerEngine: NSObject, ObservableObject {
     private func updateNowPlaying(elapsed: Double? = nil) {
         guard let current else { return }
         let time = elapsed ?? (duration * progress)
-        let info: [String: Any] = [
+        var info: [String: Any] = [
             MPMediaItemPropertyTitle: current.name,
             MPMediaItemPropertyArtist: current.singer,
             MPMediaItemPropertyAlbumTitle: current.albumName,
@@ -246,6 +249,11 @@ final class PlayerEngine: NSObject, ObservableObject {
             MPNowPlayingInfoPropertyElapsedPlaybackTime: time,
             MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0,
         ]
+        if let artworkImage {
+            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: artworkImage.size) { _ in
+                artworkImage
+            }
+        }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
 
