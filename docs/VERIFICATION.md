@@ -220,6 +220,16 @@ GET http://songsearch.kugou.com/song_search_v2?platform=AndroidFilter&keyword=�
 
 ---
 
+## 6.6 播放结束与自动下一首（2026-12-07）
+
+- 监听 `AVPlayerItem.didPlayToEndTime`，并在周期时间回调接近总时长时兜底触发结束，避免进度走完但按钮延迟变回“播放”。
+- 结束时把 `isPlaying` 置为 false、进度置为 1，并通知播放协调器。
+- 顺序模式自动切到下一首；随机模式随机切下一首；最后一首/单曲播放结束后停在结束状态，不循环。
+- 实测日志：`[END] 发如雪` → `[AUTO] next index=1` → 请求“晴天”地址并开始播放。
+- 结束后再次点播放会从头重播当前歌曲。
+
+---
+
 ## 7. 已知限制
 
 - 只实现 KW/KG 搜索；播放依赖音源。
