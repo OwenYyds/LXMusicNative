@@ -260,6 +260,21 @@ GET http://songsearch.kugou.com/song_search_v2?platform=AndroidFilter&keyword=�
 
 ---
 
+## 6.10 歌词（2026-12-10）
+
+- 新增 `LyricsController` + `LyricParser` + `LyricProvider`。
+- 歌词获取三级回退：
+  1. 当前音源 `lyric` action（需音源声明 lyric；本项目测试音源只声明 `musicUrl`）
+  2. 同平台公开接口（酷我 `m.kuwo.cn/newh5/singles/songinfoandlrc`、酷狗 `krcs.kugou.com/search` + `lyrics.kugou.com/download`）
+  3. 网易云搜索同曲 + `music.163.com/api/song/lyric`（跨平台兜底）
+- 播放页点击封面或右上角歌词按钮切换封面/歌词；当前行高亮、自动居中、点击行跳转进度。
+- 实测：
+  - 酷我《发如雪》：`[LYRIC] kuwo api` → `lines=69`
+  - 网易云《晴天》：`[LYRIC] netease api 2668397359` → `lines=65`
+- 原有播放、队列、下载、同步、Now Playing 功能未改动。
+
+---
+
 ## 7. 已知限制
 
 - 只实现 KW/KG 搜索；播放依赖音源。

@@ -19,6 +19,7 @@
 		AA0000000000000000000209 /* PlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000110 /* PlayerView.swift */; };
 		AA0000000000000000000210 /* LXUserAPI.js in Resources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000111 /* LXUserAPI.js */; };
 		AA0000000000000000000211 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000113 /* Assets.xcassets */; };
+		AA0000000000000000000212 /* LyricsController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000114 /* LyricsController.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -36,6 +37,7 @@
 		AA0000000000000000000111 /* LXUserAPI.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = LXUserAPI.js; sourceTree = "<group>"; };
 		AA0000000000000000000112 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		AA0000000000000000000113 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		AA0000000000000000000114 /* LyricsController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricsController.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -110,6 +112,7 @@
 			isa = PBXGroup;
 			children = (
 				AA0000000000000000000106 /* PlayerEngine.swift */,
+				AA0000000000000000000114 /* LyricsController.swift */,
 			);
 			path = Player;
 			sourceTree = "<group>";
@@ -214,6 +217,7 @@
 				AA0000000000000000000207 /* SearchView.swift in Sources */,
 				AA0000000000000000000208 /* SourcesView.swift in Sources */,
 				AA0000000000000000000209 /* PlayerView.swift in Sources */,
+				AA0000000000000000000212 /* LyricsController.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

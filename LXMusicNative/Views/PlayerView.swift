@@ -55,6 +55,8 @@ struct PlayerView: View {
     @GestureState private var dragOffset: CGFloat = 0
     @State private var showQueue = false
     @State private var trackForPlaylist: MusicTrack?
+    @State private var showLyrics = false
+    @StateObject private var lyrics = LyricsController()
 
     var body: some View {
         ZStack {
@@ -62,8 +64,28 @@ struct PlayerView: View {
             VStack(spacing: 0) {
                 header
                 Spacer(minLength: 12)
-                TrackCover(track: player.current ?? placeholderTrack, size: 292, cornerRadius: 26)
-                    .shadow(color: .black.opacity(0.20), radius: 28, y: 14)
+                Group {
+                    if showLyrics {
+                        LyricsPanel(
+                            lyrics: lyrics,
+                            track: player.current,
+                            progressSeconds: player.duration * player.progress,
+                            onSeek: { time in
+                                guard player.duration > 0 else { return }
+                                player.seek(to: min(max(time / player.duration, 0), 1))
+                            }
+                        )
+                        .frame(height: 292)
+                    } else {
+                        TrackCover(track: player.current ?? placeholderTrack, size: 292, cornerRadius: 26)
+                            .shadow(color: .black.opacity(0.20), radius: 28, y: 14)
+                    }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    guard !showLyrics else { return }
+                    withAnimation(.easeInOut(duration: 0.2)) { showLyrics.toggle() }
+                }
                 Spacer(minLength: 18)
                 titleBlock
                 qualityLabel
@@ -106,6 +128,9 @@ struct PlayerView: View {
             if ProcessInfo.processInfo.environment["LX_AUTO_OPEN_QUEUE"] == "1" {
                 showQueue = true
             }
+            if ProcessInfo.processInfo.environment["LX_AUTO_OPEN_LYRICS"] == "1" {
+                showLyrics = true
+            }
             #endif
         }
         .sheet(item: $trackForPlaylist) { track in
@@ -146,10 +171,20 @@ struct PlayerView: View {
                     .background(.ultraThinMaterial, in: Circle())
             }
             Spacer()
-            Text("正在播放")
+            Text(showLyrics ? "歌词" : "正在播放")
                 .font(.headline)
             Spacer()
-            downloadButton
+            HStack(spacing: 8) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) { showLyrics.toggle() }
+                } label: {
+                    Image(systemName: showLyrics ? "photo" : "text.quote")
+                        .font(.headline)
+                        .frame(width: 38, height: 38)
+                        .background(.ultraThinMaterial, in: Circle())
+                }
+                downloadButton
+            }
         }
         .buttonStyle(.plain)
     }
@@ -411,6 +446,125 @@ struct PlaylistView: View {
                 if coordinator.queue.isEmpty {
                     ContentUnavailableView("播放列表为空", systemImage: "list.bullet")
                 }
+            }
+        }
+    }
+}
+
+
+// MARK: - Lyrics
+
+struct LyricsPanel: View {
+    @ObservedObject var lyrics: LyricsController
+    let track: MusicTrack?
+    let progressSeconds: Double
+    let onSeek: (Double) -> Void
+
+    @EnvironmentObject private var sources: SourceManager
+    @State private var isUserScrolling = false
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(.ultraThinMaterial)
+
+            switch lyrics.status {
+            case .idle, .loading:
+                VStack(spacing: 10) {
+                    ProgressView()
+                    Text("正在加载歌词")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            case .unavailable(let message):
+                VStack(spacing: 8) {
+                    Image(systemName: "text.quote")
+                        .font(.title2)
+                        .foregroundStyle(.secondary)
+                    Text(message)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Text("轻点封面可返回")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+            case .loaded:
+                lyricsScroll
+            }
+        }
+        .task(id: track?.id) {
+            guard let track else { return }
+            await lyrics.load(track: track, source: sources)
+        }
+        .onAppear { lyrics.update(progress: progressSeconds) }
+        .onChange(of: progressSeconds) { _, value in
+            lyrics.update(progress: value)
+        }
+    }
+
+    private var lyricsScroll: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.vertical, showsIndicators: false) {
+                LazyVStack(spacing: 14) {
+                    Color.clear.frame(height: 90)
+                    ForEach(Array(lyrics.lines.enumerated()), id: \.offset) { index, line in
+                        lineView(line, isActive: index == lyrics.currentIndex)
+                            .id(index)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                onSeek(line.time)
+                            }
+                    }
+                    Color.clear.frame(height: 110)
+                }
+                .padding(.horizontal, 18)
+            }
+            .mask(
+                LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: 0),
+                        .init(color: .black, location: 0.16),
+                        .init(color: .black, location: 0.84),
+                        .init(color: .clear, location: 1),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+            .onChange(of: lyrics.currentIndex) { _, index in
+                guard index >= 0, !isUserScrolling else { return }
+                withAnimation(.easeInOut(duration: 0.35)) {
+                    proxy.scrollTo(index, anchor: .center)
+                }
+            }
+            .simultaneousGesture(
+                DragGesture().onChanged { _ in
+                    isUserScrolling = true
+                }.onEnded { _ in
+                    // 用户停止滚动 2 秒后恢复自动跟随
+                    Task {
+                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                        isUserScrolling = false
+                    }
+                }
+            )
+        }
+    }
+
+    private func lineView(_ line: LyricLine, isActive: Bool) -> some View {
+        VStack(spacing: 3) {
+            Text(line.text.isEmpty ? "♪" : line.text)
+                .font(.system(size: isActive ? 19 : 16, weight: isActive ? .semibold : .regular))
+                .foregroundStyle(isActive ? Color.primary : Color.primary.opacity(0.45))
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .animation(.easeInOut(duration: 0.2), value: isActive)
+            if let translation = line.translation, !translation.isEmpty {
+                Text(translation)
+                    .font(.system(size: isActive ? 13 : 12))
+                    .foregroundStyle(isActive ? Color.secondary : Color.secondary.opacity(0.5))
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
             }
         }
     }

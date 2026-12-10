@@ -35,6 +35,17 @@ struct ContentView: View {
                 if tab == "sources" { selectedTab = 3 }
                 if tab == "settings" { selectedTab = 4 }
             }
+            if ProcessInfo.processInfo.environment["LX_AUTO_TEST_LYRIC_WY"] == "1" {
+                await sources.reloadIfNeeded()
+                for _ in 0..<20 where sources.info == nil {
+                    try? await Task.sleep(nanoseconds: 300_000_000)
+                    await sources.reloadIfNeeded()
+                }
+                if let tracks = try? await SearchService.shared.search(platform: .wy, keyword: "晴天 周杰伦", page: 1, limit: 5),
+                   let first = tracks.first {
+                    await coordinator.play(track: first, queue: tracks)
+                }
+            }
             if ProcessInfo.processInfo.environment["LX_AUTO_TEST_FALLBACK"] == "1" {
                 await sources.reloadIfNeeded()
                 for _ in 0..<20 where sources.info == nil {
@@ -152,9 +163,10 @@ struct SettingsView: View {
                 Section {
                     Button(role: .destructive) {
                         MusicURLCache.shared.clear()
+                        LyricCache.shared.clear()
                         URLCache.shared.removeAllCachedResponses()
                         CoverService.shared.clearCache()
-                        cacheMessage = "已清除播放地址、封面和网络缓存"
+                        cacheMessage = "已清除播放地址、歌词、封面和网络缓存"
                     } label: {
                         Label("清除缓存", systemImage: "trash")
                     }
@@ -162,7 +174,7 @@ struct SettingsView: View {
                 } header: {
                     Text("缓存")
                 } footer: {
-                    Text("同一首歌、同一音质在当前 App 运行期间会复用播放地址；清除后下次播放会重新向音源请求。")
+                    Text("同一首歌、同一音质在当前 App 运行期间会复用播放地址；歌词也会缓存。清除后下次播放会重新请求。")
                 }
 
                 Section {
