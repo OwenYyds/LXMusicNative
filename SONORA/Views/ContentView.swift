@@ -857,22 +857,21 @@ struct ChartsView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
 
-                List(boards) { board in
-                    NavigationLink(value: board) {
-                        HStack(spacing: 12) {
-                            Image(systemName: "chart.bar.fill")
-                                .foregroundStyle(Color.accentColor)
-                                .frame(width: 28)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(board.name)
-                                Text(board.platform.title)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                ScrollView {
+                    LazyVGrid(
+                        columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)],
+                        spacing: 12
+                    ) {
+                        ForEach(Array(boards.enumerated()), id: \.element.id) { index, board in
+                            NavigationLink(value: board) {
+                                ChartBoardCard(board: board, index: index)
                             }
+                            .buttonStyle(.plain)
                         }
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 120)
                 }
-                .listStyle(.plain)
             }
             .navigationDestination(for: ChartBoard.self) { board in
                 ChartSongsView(board: board)
@@ -899,6 +898,87 @@ struct ChartsView: View {
                 #endif
             }
         }
+    }
+}
+
+/// 排行榜大卡片：接口没有榜单封面，用平台配色 + 排版做封面
+struct ChartBoardCard: View {
+    let board: ChartBoard
+    let index: Int
+
+    /// 每个平台 3 套同色系渐变，按序号轮换：既保持平台辨识度，又不至于所有卡片一模一样
+    private var palette: [Color] {
+        let pairs: [(Double, Double, Double, Double, Double, Double)]
+        switch board.platform {
+        case .kw:
+            pairs = [
+                (0.99, 0.45, 0.20, 0.86, 0.16, 0.35),
+                (0.99, 0.62, 0.24, 0.90, 0.28, 0.18),
+                (0.95, 0.35, 0.45, 0.72, 0.10, 0.30),
+            ]
+        case .kg:
+            pairs = [
+                (0.16, 0.55, 0.95, 0.36, 0.28, 0.85),
+                (0.20, 0.70, 0.92, 0.18, 0.35, 0.75),
+                (0.42, 0.45, 0.95, 0.28, 0.18, 0.62),
+            ]
+        case .tx:
+            pairs = [
+                (0.18, 0.72, 0.55, 0.10, 0.42, 0.62),
+                (0.24, 0.78, 0.62, 0.08, 0.50, 0.45),
+                (0.15, 0.62, 0.70, 0.08, 0.35, 0.55),
+            ]
+        case .wy:
+            pairs = [
+                (0.92, 0.18, 0.28, 0.55, 0.10, 0.32),
+                (0.95, 0.30, 0.42, 0.62, 0.08, 0.25),
+                (0.85, 0.15, 0.45, 0.45, 0.06, 0.30),
+            ]
+        default:
+            pairs = [(0.5, 0.5, 0.5, 0.2, 0.2, 0.2)]
+        }
+        let pair = pairs[index % pairs.count]
+        return [
+            Color(red: pair.0, green: pair.1, blue: pair.2),
+            Color(red: pair.3, green: pair.4, blue: pair.5),
+        ]
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(board.name)
+                .font(.system(size: 21, weight: .bold))
+                .foregroundStyle(.white)
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            Spacer(minLength: 8)
+
+            HStack(spacing: 6) {
+                Image(systemName: "chart.bar.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                Text(board.platform.title)
+                    .font(.system(size: 12, weight: .medium))
+            }
+            .foregroundStyle(.white.opacity(0.85))
+        }
+        .padding(14)
+        .frame(height: 148)
+        .background(
+            LinearGradient(
+                colors: palette,
+                startPoint: index % 2 == 0 ? .topLeading : .bottomLeading,
+                endPoint: index % 2 == 0 ? .bottomTrailing : .topTrailing
+            )
+        )
+        .overlay(alignment: .topTrailing) {
+            Image(systemName: "chart.line.uptrend.xyaxis")
+                .font(.system(size: 46, weight: .bold))
+                .foregroundStyle(.white.opacity(0.16))
+                .offset(x: 6, y: -6)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
 

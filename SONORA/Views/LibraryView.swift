@@ -91,6 +91,61 @@ enum LibrarySearch {
     }
 }
 
+// MARK: - 艺人照片
+
+/// 用各平台歌手搜索接口取真实艺人头像，本地持久化，避免每次进页面都请求
+@MainActor
+final class ArtistArtworkService {
+    static let shared = ArtistArtworkService()
+
+    private var memory: [String: URL] = [:]
+    private let storageKey = "lx.artistArtwork"
+    private var stored: [String: String] {
+        get { UserDefaults.standard.dictionary(forKey: storageKey) as? [String: String] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: storageKey) }
+    }
+
+    func cached(for name: String) -> URL? {
+        if let url = memory[name] { return url }
+        if let text = stored[name] {
+            if text.isEmpty { return nil }
+            if let url = URL(string: text) {
+                memory[name] = url
+                return url
+            }
+        }
+        return nil
+    }
+
+    func artwork(for name: String) async -> URL? {
+        let key = name.trimmingCharacters(in: .whitespaces)
+        guard !key.isEmpty else { return nil }
+        if let cached = cached(for: key) { return cached }
+        if stored[key] != nil { return nil }   // 已查询过但没有结果
+
+        let normalized = SearchService.normalizeForMatch(key)
+        for platform in [MusicPlatform.wy, .kg, .kw] {
+            guard let results = try? await SearchService.shared.searchArtists(
+                platform: platform, keyword: key, page: 1, limit: 5
+            ) else { continue }
+            let match = results.first {
+                SearchService.normalizeForMatch($0.name) == normalized && $0.imageURL != nil
+            } ?? results.first { $0.imageURL != nil }
+            if let url = match?.imageURL {
+                memory[key] = url
+                var dict = stored
+                dict[key] = url.absoluteString
+                stored = dict
+                return url
+            }
+        }
+        var dict = stored
+        dict[key] = ""
+        stored = dict
+        return nil
+    }
+}
+
 // MARK: - 媒体库首页
 
 enum LibraryPage: Hashable {
@@ -239,6 +294,7 @@ struct LibrarySongsView: View {
     let snapshot: LibrarySnapshot
     var title: String = "歌曲"
     var headerArtwork: MusicTrack? = nil
+    var artistName: String? = nil
     /// 歌手详情页不显示搜索框与筛选菜单
     var showsLibraryChrome: Bool = true
     @EnvironmentObject private var coordinator: PlaybackCoordinator
@@ -305,16 +361,25 @@ struct LibrarySongsView: View {
                 ContentUnavailableView.search(text: query)
             } else {
                 List {
-                    if let artwork = headerArtwork {
+                    if headerArtwork != nil || artistName != nil {
                         Section {
                             HStack {
                                 Spacer()
-                                TrackCover(
-                                    track: artwork,
-                                    size: 140,
-                                    cornerRadius: 70
-                                )
-                                .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
+                                if let artistName {
+                                    ArtistAvatarView(
+                                        name: artistName,
+                                        fallbackTrack: headerArtwork,
+                                        size: 140
+                                    )
+                                    .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
+                                } else if let artwork = headerArtwork {
+                                    TrackCover(
+                                        track: artwork,
+                                        size: 140,
+                                        cornerRadius: 70
+                                    )
+                                    .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
+                                }
                                 Spacer()
                             }
                             .padding(.vertical, 12)
@@ -515,16 +580,47 @@ struct LibrarySongRow: View {
 
 // MARK: - 歌手
 
-/// 歌手头像：用该歌手第一首有封面的歌曲封面做圆形头像
-@ViewBuilder
-private func artistAvatar(_ songs: [LibraryTrack]) -> some View {
-    if let cover = songs.first(where: { $0.track.imageURL != nil })?.track ?? songs.first?.track {
-        TrackCover(track: cover, size: AM.rowCoverSize, cornerRadius: AM.rowCoverSize / 2)
-    } else {
-        Circle()
-            .fill(Color.secondary.opacity(0.12))
-            .frame(width: AM.rowCoverSize, height: AM.rowCoverSize)
-            .overlay(Image(systemName: "person.fill").foregroundStyle(.secondary))
+/// 歌手头像：优先使用平台返回的艺人照片，取不到时回退到歌曲封面
+struct ArtistAvatarView: View {
+    let name: String
+    let fallbackTrack: MusicTrack?
+    var size: CGFloat = AM.rowCoverSize
+
+    @State private var artworkURL: URL?
+    @State private var didLoad = false
+
+    var body: some View {
+        Group {
+            if let artworkURL {
+                AsyncImage(url: artworkURL) { phase in
+                    if let image = phase.image {
+                        image.resizable().scaledToFill()
+                    } else {
+                        fallback
+                    }
+                }
+            } else {
+                fallback
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .task(id: name) {
+            guard !didLoad else { return }
+            artworkURL = await ArtistArtworkService.shared.artwork(for: name)
+            didLoad = true
+        }
+    }
+
+    @ViewBuilder
+    private var fallback: some View {
+        if let track = fallbackTrack {
+            TrackCover(track: track, size: size, cornerRadius: size / 2)
+        } else {
+            Circle()
+                .fill(Color.secondary.opacity(0.12))
+                .overlay(Image(systemName: "person.fill").foregroundStyle(.secondary))
+        }
     }
 }
 
@@ -551,11 +647,13 @@ struct LibraryArtistsView: View {
                             LibrarySongsView(
                                 snapshot: LibrarySnapshot(songs: artist.songs),
                                 title: artist.name,
-                                headerArtwork: artist.songs.first?.track
+                                headerArtwork: artist.songs.first?.track,
+                                artistName: artist.name,
+                                showsLibraryChrome: false
                             )
                         } label: {
                             HStack(spacing: 12) {
-                                artistAvatar(artist.songs)
+                                ArtistAvatarView(name: artist.name, fallbackTrack: artist.songs.first?.track)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(artist.name)
                                         .font(.system(size: 17, weight: .semibold))
@@ -585,6 +683,7 @@ struct LibraryArtistsView: View {
                     snapshot: LibrarySnapshot(songs: artist.songs),
                     title: artist.name,
                     headerArtwork: artist.songs.first?.track,
+                    artistName: artist.name,
                     showsLibraryChrome: false
                 )
             }
