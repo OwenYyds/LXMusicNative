@@ -106,8 +106,12 @@ struct LibraryView: View {
     @EnvironmentObject private var playlists: PlaylistStore
     @EnvironmentObject private var downloads: DownloadManager
     @EnvironmentObject private var coordinator: PlaybackCoordinator
-    @State private var snapshot = LibrarySnapshot(songs: [])
     @State private var path: [LibraryPage] = []
+
+    /// 直接由歌单与下载派生，避免 push 时 snapshot 还没构建好导致列表为空
+    private var snapshot: LibrarySnapshot {
+        LibrarySnapshot.build(playlists: playlists.playlists, downloads: downloads.records)
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -175,12 +179,6 @@ struct LibraryView: View {
                     )
                 }
             }
-            .task(id: refreshKey) {
-                snapshot = LibrarySnapshot.build(
-                    playlists: playlists.playlists,
-                    downloads: downloads.records
-                )
-            }
             .task {
                 #if DEBUG
                 if let raw = ProcessInfo.processInfo.environment["LX_AUTO_LIBRARY_PAGE"] {
@@ -198,11 +196,6 @@ struct LibraryView: View {
         }
     }
 
-    private var refreshKey: String {
-        let playlistPart = playlists.playlists.map { "\($0.id):\($0.tracks.count)" }.joined(separator: ",")
-        let downloadPart = downloads.records.map(\.id).joined(separator: ",")
-        return playlistPart + "|" + downloadPart
-    }
 }
 
 struct LibraryCategoryRow: View {
@@ -495,6 +488,19 @@ struct LibrarySongRow: View {
 
 // MARK: - 歌手
 
+/// 歌手头像：用该歌手第一首有封面的歌曲封面做圆形头像
+@ViewBuilder
+private func artistAvatar(_ songs: [LibraryTrack]) -> some View {
+    if let cover = songs.first(where: { $0.track.imageURL != nil })?.track ?? songs.first?.track {
+        TrackCover(track: cover, size: AM.rowCoverSize, cornerRadius: AM.rowCoverSize / 2)
+    } else {
+        Circle()
+            .fill(Color.secondary.opacity(0.12))
+            .frame(width: AM.rowCoverSize, height: AM.rowCoverSize)
+            .overlay(Image(systemName: "person.fill").foregroundStyle(.secondary))
+    }
+}
+
 struct LibraryArtistsView: View {
     let snapshot: LibrarySnapshot
     @State private var query = ""
@@ -517,19 +523,13 @@ struct LibraryArtistsView: View {
                             LibrarySongsView(snapshot: LibrarySnapshot(songs: artist.songs))
                         } label: {
                             HStack(spacing: 12) {
-                                Circle()
-                                    .fill(Color.secondary.opacity(0.12))
-                                    .frame(width: AM.rowCoverSize, height: AM.rowCoverSize)
-                                    .overlay(
-                                        Image(systemName: "person.fill")
-                                            .foregroundStyle(.secondary)
-                                    )
+                                artistAvatar(artist.songs)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(artist.name)
-                                        .font(.system(size: 16, weight: .semibold))
+                                        .font(.system(size: 17, weight: .semibold))
                                         .lineLimit(1)
                                     Text("\(artist.songs.count) 首")
-                                        .font(.system(size: 13))
+                                        .font(.system(size: 15))
                                         .foregroundStyle(.secondary)
                                 }
                                 Spacer(minLength: 8)
