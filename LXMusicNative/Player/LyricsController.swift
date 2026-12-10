@@ -218,6 +218,7 @@ enum LyricProvider {
     static func fetch(track: MusicTrack, source: SourceManager) async throws -> [String: Any] {
         var lastError: Error?
 
+        // 1) 音源自带 lyric
         if source.supportsLyric(for: track.platform) {
             do {
                 let payload = try await source.lyric(for: track)
@@ -235,22 +236,21 @@ enum LyricProvider {
             }
         }
 
+        // 2) 同平台公开接口
         switch track.platform {
         case .kw:
-            if let payload = try? await kuwoLyric(songmid: track.songmid) {
-                return payload
-            }
+            if let payload = try? await kuwoLyric(songmid: track.songmid) { return payload }
         case .kg:
-            if let payload = try? await kugouLyric(track: track) {
-                return payload
-            }
+            if let payload = try? await kugouLyricByHash(track: track) { return payload }
         default:
             break
         }
 
-        if let payload = try? await neteaseLyric(track: track) {
-            return payload
-        }
+        // 3) 酷狗按歌名搜索歌词（与来源平台无关）
+        if let payload = try? await kugouLyricByKeyword(track: track) { return payload }
+
+        // 4) 网易云多候选兜底
+        if let payload = try? await neteaseLyric(track: track) { return payload }
 
         throw lastError ?? AppError.message("暂无歌词")
     }
@@ -261,7 +261,7 @@ enum LyricProvider {
         guard let url = URL(string: "https://m.kuwo.cn/newh5/singles/songinfoandlrc?musicId=\(songmid)") else {
             throw AppError.message("歌词地址无效")
         }
-        let data = try await request(url)
+        let data = try await request(url, headers: ["Referer": "https://m.kuwo.cn/"])
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let payload = root["data"] as? [String: Any],
               let list = payload["lrclist"] as? [[String: Any]], !list.isEmpty else {
@@ -280,9 +280,9 @@ enum LyricProvider {
         return ["lyric": text]
     }
 
-    // MARK: 酷狗
+    // MARK: 酷狗（按 hash）
 
-    private static func kugouLyric(track: MusicTrack) async throws -> [String: Any] {
+    private static func kugouLyricByHash(track: MusicTrack) async throws -> [String: Any] {
         let meta = track.payload["meta"] as? [String: Any] ?? [:]
         var hash = stringValue(track.payload["hash"])
         if hash.isEmpty { hash = stringValue(meta["hash"]) }
@@ -300,32 +300,64 @@ enum LyricProvider {
         guard let url = components?.url else { throw AppError.message("歌词地址无效") }
         let data = try await request(url)
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let candidates = root["candidates"] as? [[String: Any]],
-              let first = candidates.first,
-              let id = first["id"] as? String ?? (first["id"] as? NSNumber)?.stringValue,
-              let accesskey = first["accesskey"] as? String else {
+              let candidates = root["candidates"] as? [[String: Any]], !candidates.isEmpty else {
             throw AppError.message("暂无歌词")
         }
+        DebugLog.write("[LYRIC] kugou hash api")
+        return try await downloadKugouLyric(candidates: candidates, track: track)
+    }
 
-        var downloadComponents = URLComponents(string: "https://lyrics.kugou.com/download")
-        downloadComponents?.queryItems = [
+    // MARK: 酷狗（按歌名）
+
+    private static func kugouLyricByKeyword(track: MusicTrack) async throws -> [String: Any] {
+        var components = URLComponents(string: "https://krcs.kugou.com/search")
+        components?.queryItems = [
             URLQueryItem(name: "ver", value: "1"),
-            URLQueryItem(name: "client", value: "pc"),
-            URLQueryItem(name: "id", value: id),
-            URLQueryItem(name: "accesskey", value: accesskey),
-            URLQueryItem(name: "fmt", value: "lrc"),
-            URLQueryItem(name: "charset", value: "utf8"),
+            URLQueryItem(name: "man", value: "yes"),
+            URLQueryItem(name: "client", value: "mobi"),
+            URLQueryItem(name: "keyword", value: track.name),
+            URLQueryItem(name: "duration", value: track.duration > 0 ? String(Int(track.duration * 1000)) : ""),
+            URLQueryItem(name: "hash", value: ""),
         ]
-        guard let downloadURL = downloadComponents?.url else { throw AppError.message("歌词地址无效") }
-        let downloadData = try await request(downloadURL)
-        guard let downloadRoot = try JSONSerialization.jsonObject(with: downloadData) as? [String: Any],
-              let base64 = downloadRoot["content"] as? String,
-              let lyricData = Data(base64Encoded: base64),
-              let text = String(data: lyricData, encoding: .utf8), !text.isEmpty else {
+        guard let url = components?.url else { throw AppError.message("歌词地址无效") }
+        let data = try await request(url)
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let candidates = root["candidates"] as? [[String: Any]], !candidates.isEmpty else {
             throw AppError.message("暂无歌词")
         }
-        DebugLog.write("[LYRIC] kugou api")
-        return ["lyric": LyricParser.stripWordTags(text)]
+        DebugLog.write("[LYRIC] kugou keyword api")
+        return try await downloadKugouLyric(candidates: candidates, track: track)
+    }
+
+    private static func downloadKugouLyric(candidates: [[String: Any]], track: MusicTrack) async throws -> [String: Any] {
+        // 按时长接近程度排序，最多尝试 3 个候选
+        let sorted = candidates.sorted { lhs, rhs in
+            let l = abs(Double(intValue(lhs["duration"])) / 1000 - track.duration)
+            let r = abs(Double(intValue(rhs["duration"])) / 1000 - track.duration)
+            return l < r
+        }
+        for candidate in sorted.prefix(3) {
+            guard let id = stringValue(candidate["id"]) as String?, !id.isEmpty,
+                  let accesskey = candidate["accesskey"] as? String else { continue }
+            var components = URLComponents(string: "https://lyrics.kugou.com/download")
+            components?.queryItems = [
+                URLQueryItem(name: "ver", value: "1"),
+                URLQueryItem(name: "client", value: "pc"),
+                URLQueryItem(name: "id", value: id),
+                URLQueryItem(name: "accesskey", value: accesskey),
+                URLQueryItem(name: "fmt", value: "lrc"),
+                URLQueryItem(name: "charset", value: "utf8"),
+            ]
+            guard let url = components?.url,
+                  let data = try? await request(url),
+                  let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let base64 = root["content"] as? String,
+                  let lyricData = Data(base64Encoded: base64),
+                  let text = String(data: lyricData, encoding: .utf8),
+                  !text.isEmpty else { continue }
+            return ["lyric": LyricParser.stripWordTags(text)]
+        }
+        throw AppError.message("暂无歌词")
     }
 
     // MARK: 网易云兜底
@@ -337,60 +369,58 @@ enum LyricProvider {
             page: 1,
             limit: 10
         )
-        guard let match = bestMatch(candidates, for: track) else {
-            throw AppError.message("暂无歌词")
+        for match in rankedMatches(candidates, for: track).prefix(5) {
+            var components = URLComponents(string: "https://music.163.com/api/song/lyric")
+            components?.queryItems = [
+                URLQueryItem(name: "id", value: match.songmid),
+                URLQueryItem(name: "lv", value: "1"),
+                URLQueryItem(name: "kv", value: "1"),
+                URLQueryItem(name: "tv", value: "-1"),
+            ]
+            guard let url = components?.url,
+                  let data = try? await request(url, headers: ["Referer": "https://music.163.com/"]),
+                  let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
+            let lyric = (root["lrc"] as? [String: Any])?["lyric"] as? String ?? ""
+            guard !lyric.isEmpty else { continue }
+            let translation = (root["tlyric"] as? [String: Any])?["lyric"] as? String ?? ""
+            DebugLog.write("[LYRIC] netease api \(match.songmid)")
+            var payload: [String: Any] = ["lyric": lyric]
+            if !translation.isEmpty { payload["tlyric"] = translation }
+            return payload
         }
-        var components = URLComponents(string: "https://music.163.com/api/song/lyric")
-        components?.queryItems = [
-            URLQueryItem(name: "id", value: match.songmid),
-            URLQueryItem(name: "lv", value: "1"),
-            URLQueryItem(name: "kv", value: "1"),
-            URLQueryItem(name: "tv", value: "-1"),
-        ]
-        guard let url = components?.url else { throw AppError.message("歌词地址无效") }
-        let data = try await request(url, headers: ["Referer": "https://music.163.com/"])
-        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw AppError.message("暂无歌词")
-        }
-        let lyric = (root["lrc"] as? [String: Any])?["lyric"] as? String ?? ""
-        guard !lyric.isEmpty else { throw AppError.message("暂无歌词") }
-        let translation = (root["tlyric"] as? [String: Any])?["lyric"] as? String ?? ""
-        DebugLog.write("[LYRIC] netease api \(match.songmid)")
-        var payload: [String: Any] = ["lyric": lyric]
-        if !translation.isEmpty { payload["tlyric"] = translation }
-        return payload
+        throw AppError.message("暂无歌词")
     }
 
-    private static func bestMatch(_ tracks: [MusicTrack], for original: MusicTrack) -> MusicTrack? {
+    private static func rankedMatches(_ tracks: [MusicTrack], for original: MusicTrack) -> [MusicTrack] {
         func normalize(_ text: String) -> String {
             let allowed = CharacterSet.alphanumerics
             return String(text.lowercased().unicodeScalars.filter { allowed.contains($0) })
         }
         let name = normalize(original.name)
         let singer = normalize(original.singer)
-        guard !name.isEmpty else { return nil }
+        guard !name.isEmpty else { return [] }
 
-        var best: (MusicTrack, Int)?
-        for candidate in tracks {
+        return tracks.compactMap { candidate -> (MusicTrack, Int)? in
             let candidateName = normalize(candidate.name)
-            guard !candidateName.isEmpty else { continue }
+            guard !candidateName.isEmpty else { return nil }
             var score = 0
             if candidateName == name { score += 100 }
-            else if candidateName.contains(name) || name.contains(candidateName) { score += 50 }
-            else { continue }
+            else if candidateName.contains(name) || name.contains(candidateName) { score += 40 }
+            else { return nil }
 
             let candidateSinger = normalize(candidate.singer)
             if !singer.isEmpty, !candidateSinger.isEmpty {
-                if candidateSinger == singer { score += 30 }
-                else if candidateSinger.contains(singer) || singer.contains(candidateSinger) { score += 15 }
+                if candidateSinger == singer { score += 40 }
+                else if candidateSinger.contains(singer) || singer.contains(candidateSinger) { score += 20 }
+                else { score -= 25 }
             }
             let delta = abs(candidate.duration - original.duration)
-            if delta > 0, delta <= 5 { score += 10 }
-            else if delta > 60 { score -= 10 }
-
-            if best == nil || score > best!.1 { best = (candidate, score) }
+            if delta > 0, delta <= 5 { score += 15 }
+            else if delta > 60 { score -= 20 }
+            return (candidate, score)
         }
-        return best?.0
+        .sorted { $0.1 > $1.1 }
+        .map(\.0)
     }
 
     private static func request(_ url: URL, headers: [String: String] = [:]) async throws -> Data {

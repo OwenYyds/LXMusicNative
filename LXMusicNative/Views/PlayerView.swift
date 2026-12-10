@@ -63,14 +63,13 @@ struct PlayerView: View {
     @State private var showQueue = false
     @State private var trackForPlaylist: MusicTrack?
     @State private var showLyrics = false
+    @State private var backgroundImage: UIImage?
     @StateObject private var lyrics = LyricsController()
 
     var body: some View {
-        ZStack {
-            background
-            VStack(spacing: 0) {
+        VStack(spacing: 0) {
                 header
-                Spacer(minLength: 12)
+                Spacer(minLength: 8)
                 Group {
                     if showLyrics {
                         LyricsPanel(
@@ -82,10 +81,14 @@ struct PlayerView: View {
                                 player.seek(to: min(max(time / player.duration, 0), 1))
                             }
                         )
-                        .frame(height: 292)
+                        .frame(height: 290)
                     } else {
-                        TrackCover(track: player.current ?? placeholderTrack, size: 292, cornerRadius: 26)
-                            .shadow(color: .black.opacity(0.20), radius: 28, y: 14)
+                        TrackCover(
+                            track: player.current ?? placeholderTrack,
+                            size: 290,
+                            cornerRadius: AM.largeCoverCorner
+                        )
+                        .shadow(color: .black.opacity(0.45), radius: 26, y: 16)
                     }
                 }
                 .contentShape(Rectangle())
@@ -93,19 +96,23 @@ struct PlayerView: View {
                     guard !showLyrics else { return }
                     withAnimation(.easeInOut(duration: 0.2)) { showLyrics.toggle() }
                 }
-                Spacer(minLength: 18)
+                Spacer(minLength: 14)
                 titleBlock
-                qualityLabel
-                    .padding(.top, 8)
+                HStack(spacing: 0) {
+                    qualityLabel
+                    Spacer(minLength: 0)
+                }
+                .padding(.top, 6)
                 progressBlock
-                    .padding(.top, 22)
+                    .padding(.top, 14)
                 controls
-                    .padding(.top, 18)
-                Spacer(minLength: 24)
+                    .padding(.top, 4)
+                Spacer(minLength: 8)
             }
-            .padding(.horizontal, 28)
-            .padding(.top, 8)
-        }
+            .padding(.horizontal, 24)
+            .padding(.top, 6)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(background)
         .offset(y: max(0, dragOffset))
         .gesture(
             DragGesture()
@@ -130,6 +137,12 @@ struct PlayerView: View {
         }
         .animation(.easeInOut(duration: 0.22), value: coordinator.transientMessage)
         .statusBarHidden(false)
+        .preferredColorScheme(.dark)
+        .task(id: player.current?.id) {
+            backgroundImage = nil
+            guard let track = player.current else { return }
+            backgroundImage = await CoverService.shared.image(for: track)
+        }
         .task {
             #if DEBUG
             if ProcessInfo.processInfo.environment["LX_AUTO_OPEN_QUEUE"] == "1" {
@@ -155,16 +168,31 @@ struct PlayerView: View {
     }
 
     private var background: some View {
-        LinearGradient(
-            colors: [
-                Color.accentColor.opacity(0.35),
-                Color.accentColor.opacity(0.10),
-                Color(.systemBackground),
-            ],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
+        ZStack {
+            if let image = backgroundImage {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .blur(radius: 55, opaque: true)
+            } else {
+                LinearGradient(
+                    colors: [AM.accent.opacity(0.55), Color.black],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
+            LinearGradient(
+                stops: [
+                    .init(color: .black.opacity(0.28), location: 0),
+                    .init(color: .black.opacity(0.18), location: 0.45),
+                    .init(color: .black.opacity(0.55), location: 1),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
         .ignoresSafeArea()
+        .animation(.easeInOut(duration: 0.45), value: player.current?.id)
     }
 
     private var header: some View {
@@ -173,22 +201,25 @@ struct PlayerView: View {
                 dismiss()
             } label: {
                 Image(systemName: "chevron.down")
-                    .font(.headline)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
                     .frame(width: 38, height: 38)
-                    .background(.ultraThinMaterial, in: Circle())
+                    .contentShape(Rectangle())
             }
             Spacer()
             Text(showLyrics ? "歌词" : "正在播放")
-                .font(.headline)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.85))
             Spacer()
-            HStack(spacing: 8) {
+            HStack(spacing: 4) {
                 Button {
                     withAnimation(.easeInOut(duration: 0.2)) { showLyrics.toggle() }
                 } label: {
                     Image(systemName: showLyrics ? "photo" : "text.quote")
-                        .font(.headline)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.white)
                         .frame(width: 38, height: 38)
-                        .background(.ultraThinMaterial, in: Circle())
+                        .contentShape(Rectangle())
                 }
                 downloadButton
             }
@@ -212,9 +243,10 @@ struct PlayerView: View {
                         Image(systemName: "arrow.down.circle")
                     }
                 }
-                .font(.headline)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.white)
                 .frame(width: 38, height: 38)
-                .background(.ultraThinMaterial, in: Circle())
+                .contentShape(Rectangle())
             }
             .disabled(downloads.isDownloading(track) || downloads.isDownloaded(track))
         } else {
@@ -224,20 +256,23 @@ struct PlayerView: View {
     }
 
     private var titleBlock: some View {
-        VStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: 3) {
             Text(player.current?.name ?? "未在播放")
-                .font(.title2.weight(.semibold))
-                .multilineTextAlignment(.center)
+                .font(.system(size: 21, weight: .bold))
+                .foregroundStyle(.white)
                 .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
             Text(player.current?.singer ?? "")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .font(.system(size: 21))
+                .foregroundStyle(.white.opacity(0.72))
                 .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
             if let album = player.current?.albumName, !album.isEmpty {
                 Text(album)
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.white.opacity(0.55))
                     .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
@@ -246,56 +281,75 @@ struct PlayerView: View {
     private var qualityLabel: some View {
         if let quality = player.currentQuality {
             Label(quality.title, systemImage: "waveform")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(.ultraThinMaterial, in: Capsule())
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.white.opacity(0.85))
+                .padding(.horizontal, 9)
+                .padding(.vertical, 3)
+                .background(.white.opacity(0.16), in: Capsule())
         } else if player.isLoading {
             ProgressView("正在加载音频…")
+                .tint(.white)
+                .foregroundStyle(.white.opacity(0.8))
         }
     }
 
     private var progressBlock: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 4) {
             Slider(value: Binding(
                 get: { player.progress },
                 set: { player.seek(to: $0) }
             ), in: 0...1)
+            .tint(.white)
             .disabled(player.duration <= 0)
             HStack {
                 Text(timeString(player.progress * player.duration))
                 Spacer()
-                Text(timeString(player.duration))
+                Text(remainingString())
             }
-            .font(.caption2.monospacedDigit())
-            .foregroundStyle(.secondary)
+            .font(.system(size: 11).monospacedDigit())
+            .foregroundStyle(.white.opacity(0.6))
         }
     }
 
+    private func remainingString() -> String {
+        let remaining = player.duration - player.progress * player.duration
+        guard remaining.isFinite, player.duration > 0 else { return "-00:00" }
+        let total = Int(max(0, remaining.rounded()))
+        return String(format: "-%02d:%02d", total / 60, total % 60)
+    }
+
     private var controls: some View {
-        VStack(spacing: 22) {
-            HStack(spacing: 44) {
+        VStack(spacing: 18) {
+            HStack(spacing: 58) {
                 Button {
                     Task { await coordinator.previous() }
                 } label: {
-                    Image(systemName: "backward.end.fill")
-                        .font(.title2)
+                    Image(systemName: "backward.fill")
+                        .font(.system(size: 28))
+                        .foregroundStyle(.white)
+                        .frame(width: 56, height: 56)
+                        .contentShape(Rectangle())
                 }
                 Button {
                     player.toggle()
                 } label: {
-                    Image(systemName: player.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                        .font(.system(size: 74))
+                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 46))
+                        .foregroundStyle(.white)
+                        .frame(width: 74, height: 74)
+                        .contentShape(Rectangle())
                 }
                 Button {
                     Task { await coordinator.next() }
                 } label: {
-                    Image(systemName: "forward.end.fill")
-                        .font(.title2)
+                    Image(systemName: "forward.fill")
+                        .font(.system(size: 28))
+                        .foregroundStyle(.white)
+                        .frame(width: 56, height: 56)
+                        .contentShape(Rectangle())
                 }
             }
-            HStack(spacing: 26) {
+            HStack(spacing: 28) {
                 Button {
                     coordinator.toggleMode()
                 } label: {
@@ -312,8 +366,8 @@ struct PlayerView: View {
                     Label("收藏", systemImage: "plus.circle")
                 }
             }
-            .font(.footnote)
-            .foregroundStyle(.secondary)
+            .font(.system(size: 12))
+            .foregroundStyle(.white.opacity(0.75))
         }
         .buttonStyle(.plain)
         .sheet(isPresented: $showQueue) {
@@ -472,28 +526,25 @@ struct LyricsPanel: View {
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(.ultraThinMaterial)
-
             switch lyrics.status {
             case .idle, .loading:
                 VStack(spacing: 10) {
-                    ProgressView()
+                    ProgressView().tint(.white)
                     Text("正在加载歌词")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 13))
+                        .foregroundStyle(.white.opacity(0.7))
                 }
             case .unavailable(let message):
                 VStack(spacing: 8) {
                     Image(systemName: "text.quote")
-                        .font(.title2)
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 24))
+                        .foregroundStyle(.white.opacity(0.5))
                     Text(message)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                    Text("轻点封面可返回")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                        .font(.system(size: 14))
+                        .foregroundStyle(.white.opacity(0.7))
+                    Text("轻点右上角图片按钮返回封面")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.white.opacity(0.45))
                 }
             case .loaded:
                 lyricsScroll
@@ -512,8 +563,8 @@ struct LyricsPanel: View {
     private var lyricsScroll: some View {
         ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
-                LazyVStack(spacing: 14) {
-                    Color.clear.frame(height: 90)
+                LazyVStack(spacing: 16) {
+                    Color.clear.frame(height: 92)
                     ForEach(Array(lyrics.lines.enumerated()), id: \.offset) { index, line in
                         lineView(line, isActive: index == lyrics.currentIndex)
                             .id(index)
@@ -522,9 +573,9 @@ struct LyricsPanel: View {
                                 onSeek(line.time)
                             }
                     }
-                    Color.clear.frame(height: 110)
+                    Color.clear.frame(height: 112)
                 }
-                .padding(.horizontal, 18)
+                .padding(.horizontal, 4)
             }
             .mask(
                 LinearGradient(
@@ -559,19 +610,19 @@ struct LyricsPanel: View {
     }
 
     private func lineView(_ line: LyricLine, isActive: Bool) -> some View {
-        VStack(spacing: 3) {
+        VStack(alignment: .leading, spacing: 3) {
             Text(line.text.isEmpty ? "♪" : line.text)
-                .font(.system(size: isActive ? 19 : 16, weight: isActive ? .semibold : .regular))
-                .foregroundStyle(isActive ? Color.primary : Color.primary.opacity(0.45))
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
+                .font(.system(size: isActive ? 22 : 17, weight: isActive ? .bold : .medium))
+                .foregroundStyle(isActive ? Color.white : Color.white.opacity(0.42))
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .animation(.easeInOut(duration: 0.2), value: isActive)
             if let translation = line.translation, !translation.isEmpty {
                 Text(translation)
-                    .font(.system(size: isActive ? 13 : 12))
-                    .foregroundStyle(isActive ? Color.secondary : Color.secondary.opacity(0.5))
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
+                    .font(.system(size: isActive ? 15 : 13))
+                    .foregroundStyle(isActive ? Color.white.opacity(0.72) : Color.white.opacity(0.32))
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
