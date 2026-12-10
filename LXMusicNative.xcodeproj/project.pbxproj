@@ -20,6 +20,7 @@
 		AA0000000000000000000210 /* LXUserAPI.js in Resources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000111 /* LXUserAPI.js */; };
 		AA0000000000000000000211 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000113 /* Assets.xcassets */; };
 		AA0000000000000000000212 /* LyricsController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000114 /* LyricsController.swift */; };
+		AA0000000000000000000213 /* DesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000115 /* DesignSystem.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -38,6 +39,7 @@
 		AA0000000000000000000112 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		AA0000000000000000000113 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		AA0000000000000000000114 /* LyricsController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LyricsController.swift; sourceTree = "<group>"; };
+		AA0000000000000000000115 /* DesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignSystem.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -124,6 +126,7 @@
 				AA0000000000000000000108 /* SearchView.swift */,
 				AA0000000000000000000109 /* SourcesView.swift */,
 				AA0000000000000000000110 /* PlayerView.swift */,
+				AA0000000000000000000115 /* DesignSystem.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -218,6 +221,7 @@
 				AA0000000000000000000208 /* SourcesView.swift in Sources */,
 				AA0000000000000000000209 /* PlayerView.swift in Sources */,
 				AA0000000000000000000212 /* LyricsController.swift in Sources */,
+				AA0000000000000000000213 /* DesignSystem.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

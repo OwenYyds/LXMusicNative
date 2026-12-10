@@ -22,6 +22,7 @@ struct LXMusicNativeApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
+                .tint(AM.accent)
                 .environmentObject(player)
                 .environmentObject(sources)
                 .environmentObject(downloads)

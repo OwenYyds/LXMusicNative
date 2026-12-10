@@ -7,33 +7,34 @@ struct ContentView: View {
     @EnvironmentObject private var coordinator: PlaybackCoordinator
     @EnvironmentObject private var playlists: PlaylistStore
     @State private var showPlayer = false
-    @State private var selectedTab = 0
+    @State private var selectedTab = 4
 
     var body: some View {
         TabView(selection: $selectedTab) {
-            SearchView()
-                .tabItem { Label("搜索", systemImage: "magnifyingglass") }
-                .tag(0)
             PlaylistsView()
-                .tabItem { Label("歌单", systemImage: "music.note.list") }
-                .tag(1)
+                .tabItem { Label("资料库", systemImage: "music.note.list") }
+                .tag(0)
             DownloadsView()
                 .tabItem { Label("下载", systemImage: "arrow.down.circle") }
-                .tag(2)
+                .tag(1)
             SourcesView()
                 .tabItem { Label("音源", systemImage: "antenna.radiowaves.left.and.right") }
-                .tag(3)
+                .tag(2)
             SettingsView()
                 .tabItem { Label("设置", systemImage: "gearshape") }
+                .tag(3)
+            SearchView()
+                .tabItem { Label("搜索", systemImage: "magnifyingglass") }
                 .tag(4)
         }
         .task {
             #if DEBUG
             if let tab = ProcessInfo.processInfo.environment["LX_AUTO_TAB"] {
-                if tab == "playlists" { selectedTab = 1 }
-                if tab == "downloads" { selectedTab = 2 }
-                if tab == "sources" { selectedTab = 3 }
-                if tab == "settings" { selectedTab = 4 }
+                if tab == "playlists" { selectedTab = 0 }
+                if tab == "downloads" { selectedTab = 1 }
+                if tab == "sources" { selectedTab = 2 }
+                if tab == "settings" { selectedTab = 3 }
+                if tab == "search" { selectedTab = 4 }
             }
             if ProcessInfo.processInfo.environment["LX_AUTO_TEST_LYRIC_WY"] == "1" {
                 await sources.reloadIfNeeded()
@@ -77,7 +78,6 @@ struct ContentView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let track = player.current {
                 MiniPlayerBar(track: track, showPlayer: $showPlayer)
-                    .padding(.horizontal, 12)
                     .padding(.bottom, 58)
             }
         }

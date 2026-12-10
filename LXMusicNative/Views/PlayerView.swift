@@ -3,46 +3,55 @@ import UIKit
 
 struct MiniPlayerBar: View {
     @EnvironmentObject private var player: PlayerEngine
+    @EnvironmentObject private var coordinator: PlaybackCoordinator
     let track: MusicTrack
     @Binding var showPlayer: Bool
 
     var body: some View {
-        HStack(spacing: 12) {
-            TrackCover(track: track, size: 40, cornerRadius: 7)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(track.name)
-                    .font(.subheadline.weight(.medium))
-                    .lineLimit(1)
-                Text(track.singer)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+        VStack(spacing: 0) {
+            AMHairline()
+            HStack(spacing: 12) {
+                TrackCover(track: track, size: AM.miniCoverSize, cornerRadius: AM.coverCorner)
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(track.name)
+                        .font(.system(size: 15, weight: .semibold))
+                        .lineLimit(1)
+                    Text(track.singer)
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 8)
+
+                Button {
+                    player.toggle()
+                } label: {
+                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 20, weight: .medium))
+                        .frame(width: 40, height: 40)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    Task { await coordinator.next() }
+                } label: {
+                    Image(systemName: "forward.fill")
+                        .font(.system(size: 18, weight: .medium))
+                        .frame(width: 40, height: 40)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
-            Spacer()
-            Button {
-                player.toggle()
-            } label: {
-                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.title3)
-                    .frame(width: 34, height: 34)
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(10)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(alignment: .bottomLeading) {
-            GeometryReader { proxy in
-                Rectangle()
-                    .fill(Color.accentColor)
-                    .frame(width: max(0, proxy.size.width * player.progress), height: 2)
-            }
-            .frame(height: 2)
             .padding(.horizontal, 12)
+            .frame(height: AM.miniPlayerHeight)
         }
+        .background(.bar)
         .contentShape(Rectangle())
         .onTapGesture { showPlayer = true }
     }
-
 }
 
 struct PlayerView: View {
