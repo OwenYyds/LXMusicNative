@@ -220,11 +220,13 @@ struct LibraryView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .contentMargins(.top, 4, for: .scrollContent)
             .trackBottomChrome(chrome)
             .onChange(of: chrome.scrollTopToken) { _, _ in
                 withAnimation(.easeInOut(duration: 0.3)) { proxy.scrollTo("top", anchor: .top) }
             }
             .navigationTitle("媒体库")
+            .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: LibraryPage.self) { page in
                 switch page {
                 case .playlists: PlaylistsView()
