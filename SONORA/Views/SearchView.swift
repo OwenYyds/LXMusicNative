@@ -248,11 +248,11 @@ struct SearchView: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(playlist.name)
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                     Text("\(playlist.author) · \(playlist.trackCount) 首 · \(playlist.platform.title)")
-                        .font(.system(size: 13))
+                        .font(.system(size: 15))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -289,11 +289,11 @@ struct SearchView: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(artist.name)
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                     Text(artist.songCount > 0 ? "\(artist.platform.title) · \(artist.songCount) 首" : artist.platform.title)
-                        .font(.system(size: 13))
+                        .font(.system(size: 15))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
