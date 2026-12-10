@@ -238,20 +238,7 @@ struct SettingsView: View {
                 } header: {
                     Text("音源")
                 } footer: {
-                    Text("通过链接导入的音源会在每次打开 App 时自动检查更新，有变化会用链接重新下载并提示。")
-                }
-
-                Section {
-                    Picker("音质偏好", selection: $preferredQualityRaw) {
-                        ForEach(AudioQuality.allCases) { quality in
-                            Text(quality.title).tag(quality.rawValue)
-                        }
-                    }
-                    .pickerStyle(.inline)
-                } header: {
-                    Text("播放")
-                } footer: {
-                    Text("播放时优先使用所选音质；如果当前歌曲没有这个音质，会自动改用这首歌能获取到的最高音质。")
+                    Text("链接导入的音源会在启动时自动检查更新。")
                 }
 
                 Section {
@@ -259,7 +246,20 @@ struct SettingsView: View {
                 } header: {
                     Text("歌词")
                 } footer: {
-                    Text("关闭后只显示歌曲原本语言的歌词，不再显示翻译。")
+                    Text("关闭后只显示原文歌词。")
+                }
+
+                Section {
+                    Picker("播放音质", selection: $preferredQualityRaw) {
+                        ForEach(AudioQuality.allCases) { quality in
+                            Text(quality.title).tag(quality.rawValue)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                } header: {
+                    Text("播放")
+                } footer: {
+                    Text("不可用时自动降级到最高可用音质。")
                 }
 
                 Section {
@@ -268,11 +268,11 @@ struct SettingsView: View {
                             Text(quality.title).tag(quality.rawValue)
                         }
                     }
-                    .pickerStyle(.inline)
+                    .pickerStyle(.menu)
                 } header: {
                     Text("下载")
                 } footer: {
-                    Text("下载文件保存在 App 容器中。同一 Bundle ID 重新签名/安装不会清除；删除 App 才会清空。下载时会按这个音质匹配，没有对应音质则使用最高可用音质。")
+                    Text("下载文件保存在 App 内，删除 App 才会清空。")
                 }
 
                 Section {
@@ -311,7 +311,7 @@ struct SettingsView: View {
                 } header: {
                     Text("LX 数据同步")
                 } footer: {
-                    Text("使用 LX Music 同步服务器（协议 v4）同步自定义歌单。本机没有歌单时直接拉取远端；本机已有歌单时会与远端合并（同名单曲去重）后同步回服务器。")
+                    Text("本机没有歌单时拉取远端；已有歌单时合并后回传。")
                 }
                 .id("syncSection")
 
@@ -330,7 +330,7 @@ struct SettingsView: View {
                 } header: {
                     Text("缓存")
                 } footer: {
-                    Text("清除后下次播放会重新请求播放地址、歌词与封面。")
+                    Text("清除后下次播放重新请求。")
                 }
 
                 Section("关于") {
