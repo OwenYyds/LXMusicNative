@@ -83,8 +83,16 @@ struct PlayerView: View {
 
                 Spacer(minLength: 12)
 
-                contentArea
-                    .padding(.horizontal, 16)
+                Group {
+                    if showQueue {
+                        queueSection
+                            .frame(height: 452)
+                            .padding(.horizontal, 16)
+                    } else {
+                        contentArea
+                            .padding(.horizontal, 16)
+                    }
+                }
 
                 Spacer(minLength: 16)
 
@@ -156,12 +164,6 @@ struct PlayerView: View {
         }
         .sheet(item: $trackForPlaylist) { track in
             AddToPlaylistView(track: track)
-                .environmentObject(playlists)
-        }
-        .sheet(isPresented: $showQueue) {
-            PlaylistView()
-                .environmentObject(coordinator)
-                .environmentObject(player)
                 .environmentObject(playlists)
         }
         .alert("下载失败", isPresented: Binding(
@@ -270,6 +272,97 @@ struct PlayerView: View {
         }
     }
 
+    // MARK: - 待播清单（内嵌在播放页中间区域）
+
+    private var queueSection: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                modePill(
+                    systemImage: "shuffle",
+                    isOn: coordinator.isShuffle,
+                    title: "随机播放"
+                ) {
+                    coordinator.toggleShuffle()
+                }
+                modePill(
+                    systemImage: coordinator.repeatMode.systemImage,
+                    isOn: coordinator.repeatMode != .off,
+                    title: coordinator.repeatMode.title
+                ) {
+                    coordinator.cycleRepeatMode()
+                }
+                Spacer()
+            }
+            .padding(.bottom, 12)
+
+            ScrollView(.vertical, showsIndicators: false) {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    Text(coordinator.isShuffle ? "随机播放队列" : "待播清单")
+                        .font(.system(size: 20, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.bottom, 8)
+
+                    ForEach(coordinator.queue.indices, id: \.self) { index in
+                        queueRow(index)
+                    }
+                }
+                .padding(.bottom, 8)
+            }
+            .mask(
+                LinearGradient(
+                    stops: [
+                        .init(color: .black, location: 0),
+                        .init(color: .black, location: 0.92),
+                        .init(color: .clear, location: 1),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+        }
+    }
+
+    private func modePill(systemImage: String, isOn: Bool, title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(isOn ? Color.black : Color.white.opacity(0.85))
+                .frame(width: 62, height: 38)
+                .background(
+                    Capsule().fill(isOn ? Color.white : Color.white.opacity(0.12))
+                )
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+    }
+
+    private func queueRow(_ index: Int) -> some View {
+        let track = coordinator.queue[index]
+        return HStack(spacing: 12) {
+            TrackCover(track: track, size: 44, cornerRadius: 4)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(track.name)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Text(track.singer)
+                    .font(.system(size: 15))
+                    .foregroundStyle(.white.opacity(0.65))
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            Image(systemName: "line.3.horizontal")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.4))
+        }
+        .padding(.vertical, 6)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            Task { await coordinator.playAt(index) }
+        }
+    }
+
     // MARK: - 封面 / 歌词
 
     private var contentArea: some View {
@@ -372,14 +465,21 @@ struct PlayerView: View {
 
     private var bottomBar: some View {
         HStack(spacing: 0) {
-            bottomButton(systemImage: "text.quote", enabled: hasLyrics, highlighted: showLyrics) {
-                withAnimation(.easeInOut(duration: 0.2)) { showLyrics.toggle() }
+            bottomButton(systemImage: "text.quote", enabled: hasLyrics, highlighted: showLyrics && !showQueue) {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    if showQueue {
+                        showQueue = false
+                        showLyrics = true
+                    } else {
+                        showLyrics.toggle()
+                    }
+                }
             }
             AirPlayRouteButton()
                 .frame(maxWidth: .infinity)
                 .frame(height: 40)
             bottomButton(systemImage: "list.bullet", enabled: true, highlighted: showQueue) {
-                showQueue = true
+                withAnimation(.easeInOut(duration: 0.2)) { showQueue.toggle() }
             }
         }
         .padding(.horizontal, 40)
@@ -388,14 +488,24 @@ struct PlayerView: View {
     private func bottomButton(systemImage: String, enabled: Bool, highlighted: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 20))
-                .foregroundStyle(enabled ? Color.white.opacity(highlighted ? 1.0 : 0.75) : Color.white.opacity(0.25))
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(iconColor(enabled: enabled, highlighted: highlighted))
+                .frame(width: 40, height: 40)
+                .background {
+                    if highlighted && enabled {
+                        Circle().fill(Color.white)
+                    }
+                }
                 .frame(maxWidth: .infinity)
-                .frame(height: 40)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
+    }
+
+    private func iconColor(enabled: Bool, highlighted: Bool) -> Color {
+        guard enabled else { return Color.white.opacity(0.25) }
+        return highlighted ? Color.black : Color.white.opacity(0.8)
     }
 
     private func timeString(_ seconds: Double) -> String {
@@ -568,167 +678,6 @@ struct TrackCover: View {
     }
 }
 
-
-struct PlaylistView: View {
-    @EnvironmentObject private var coordinator: PlaybackCoordinator
-    @EnvironmentObject private var player: PlayerEngine
-    @EnvironmentObject private var playlists: PlaylistStore
-    @Environment(\.dismiss) private var dismiss
-    @State private var trackForPlaylist: MusicTrack?
-
-    var body: some View {
-        VStack(spacing: 0) {
-            header
-                .padding(.horizontal, 16)
-                .padding(.top, 14)
-
-            modeButtons
-                .padding(.horizontal, 16)
-                .padding(.top, 14)
-
-            queueList
-        }
-        .background(Color(.systemBackground))
-        .sheet(item: $trackForPlaylist) { track in
-            AddToPlaylistView(track: track)
-                .environmentObject(playlists)
-        }
-    }
-
-    private var header: some View {
-        HStack(spacing: 12) {
-            if let track = player.current {
-                TrackCover(track: track, size: 56, cornerRadius: 6)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(track.name)
-                        .font(.system(size: 17, weight: .semibold))
-                        .lineLimit(1)
-                    Text(track.singer)
-                        .font(.system(size: 15))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 8)
-                Button {
-                    trackForPlaylist = track
-                } label: {
-                    Image(systemName: "star")
-                        .font(.system(size: 19))
-                        .frame(width: 34, height: 34)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            } else {
-                Text("播放列表")
-                    .font(.system(size: 17, weight: .semibold))
-                Spacer()
-            }
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "ellipsis.circle")
-                    .font(.system(size: 19))
-                    .frame(width: 34, height: 34)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
-    private var modeButtons: some View {
-        HStack(spacing: 12) {
-            modePill(
-                systemImage: "shuffle",
-                isOn: coordinator.isShuffle,
-                title: "随机播放"
-            ) {
-                coordinator.toggleShuffle()
-            }
-            modePill(
-                systemImage: coordinator.repeatMode.systemImage,
-                isOn: coordinator.repeatMode != .off,
-                title: coordinator.repeatMode.title
-            ) {
-                coordinator.cycleRepeatMode()
-            }
-            Spacer()
-        }
-    }
-
-    private func modePill(systemImage: String, isOn: Bool, title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(isOn ? Color(.systemBackground) : .primary)
-                .frame(width: 62, height: 38)
-                .background(
-                    Capsule().fill(isOn ? Color.primary : Color.primary.opacity(0.08))
-                )
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
-    }
-
-    private var queueList: some View {
-        List {
-            Section {
-                ForEach(coordinator.queue.indices, id: \.self) { index in
-                    row(index)
-                }
-            } header: {
-                Text(coordinator.isShuffle ? "随机播放队列" : "待播清单")
-                    .font(.system(size: 20, weight: .bold))
-                    .textCase(nil)
-                    .foregroundStyle(.primary)
-                    .padding(.leading, -4)
-            }
-        }
-        .listStyle(.plain)
-        .overlay {
-            if coordinator.queue.isEmpty {
-                ContentUnavailableView("播放列表为空", systemImage: "list.bullet")
-            }
-        }
-    }
-
-    private func row(_ index: Int) -> some View {
-        let track = coordinator.queue[index]
-        return HStack(spacing: 12) {
-            TrackCover(track: track, size: AM.rowCoverSize, cornerRadius: AM.coverCorner)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(track.name)
-                    .font(.system(size: 16, weight: .semibold))
-                    .lineLimit(1)
-                Text(track.singer)
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 8)
-            if index == coordinator.currentIndex {
-                Image(systemName: player.isPlaying ? "speaker.wave.2.fill" : "pause.fill")
-                    .font(.system(size: 14))
-                    .foregroundStyle(AM.accent)
-            } else {
-                Image(systemName: "line.3.horizontal")
-                    .font(.system(size: 14))
-                    .foregroundStyle(.tertiary)
-            }
-        }
-        .contentShape(Rectangle())
-        .listRowSeparator(.hidden)
-        .overlay(alignment: .bottom) {
-            AMHairline().padding(.leading, AM.rowCoverSize + 12)
-        }
-        .onTapGesture {
-            Task {
-                await coordinator.playAt(index)
-                dismiss()
-            }
-        }
-    }
-}
 
 struct LyricsPanel: View {
     @ObservedObject var lyrics: LyricsController
