@@ -188,7 +188,8 @@ struct PlayerView: View {
         }
         .animation(.easeInOut(duration: 0.22), value: coordinator.transientMessage)
         .statusBarHidden(false)
-        .preferredColorScheme(.dark)
+        // 只在播放页真正展示时强制深色；隐藏时不能影响全局（否则一播放就整机变暗）
+        .preferredColorScheme(isPresented ? .dark : nil)
         .onChange(of: isPresented) { _, presented in
             if presented {
                 revealLyrics = false
