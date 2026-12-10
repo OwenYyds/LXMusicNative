@@ -196,6 +196,15 @@ struct SettingsView: View {
     @StateObject private var sync = LXSyncManager()
     @AppStorage("lx.showLyricTranslation") private var showLyricTranslation = true
     @EnvironmentObject private var chrome: BottomChromeModel
+    @State private var cacheSize: Int64 = 0
+
+    private var cacheSizeText: String {
+        ByteCountFormatter.string(fromByteCount: cacheSize, countStyle: .file)
+    }
+
+    private func refreshCacheSize() {
+        cacheSize = Int64(URLCache.shared.currentDiskUsage)
+    }
 
 
     var body: some View {
@@ -267,23 +276,6 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Button(role: .destructive) {
-                        MusicURLCache.shared.clear()
-                        LyricCache.shared.clear()
-                        URLCache.shared.removeAllCachedResponses()
-                        CoverService.shared.clearCache()
-                        TipCenter.shared.show("已清除播放地址、歌词、封面和网络缓存")
-                    } label: {
-                        Label("清除缓存", systemImage: "trash")
-                    }
-                    LabeledContent("播放地址缓存", value: "\(MusicURLCache.shared.count) 条")
-                } header: {
-                    Text("缓存")
-                } footer: {
-                    Text("同一首歌、同一音质在当前 App 运行期间会复用播放地址；歌词也会缓存。清除后下次播放会重新请求。")
-                }
-
-                Section {
                     TextField("http://192.168.1.2:9527", text: $sync.serverURL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -323,6 +315,24 @@ struct SettingsView: View {
                 }
                 .id("syncSection")
 
+                Section {
+                    LabeledContent("缓存大小", value: cacheSizeText)
+                    Button(role: .destructive) {
+                        MusicURLCache.shared.clear()
+                        LyricCache.shared.clear()
+                        URLCache.shared.removeAllCachedResponses()
+                        CoverService.shared.clearCache()
+                        refreshCacheSize()
+                        TipCenter.shared.show("已清除缓存")
+                    } label: {
+                        Label("清除缓存", systemImage: "trash")
+                    }
+                } header: {
+                    Text("缓存")
+                } footer: {
+                    Text("清除后下次播放会重新请求播放地址、歌词与封面。")
+                }
+
                 Section("关于") {
                     LabeledContent("名称", value: "SONORA")
                     LabeledContent("版本", value: Self.appVersion)
@@ -343,6 +353,7 @@ struct SettingsView: View {
             .navigationTitle("设置")
             .navigationBarTitleDisplayMode(.inline)
             .task {
+                refreshCacheSize()
                 #if DEBUG
                 if ProcessInfo.processInfo.environment["LX_AUTO_SCROLL_SYNC"] == "1" {
                     try? await Task.sleep(nanoseconds: 1_200_000_000)
