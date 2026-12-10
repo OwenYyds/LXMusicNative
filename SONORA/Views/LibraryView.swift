@@ -301,6 +301,7 @@ enum LibrarySongSort: String, CaseIterable, Identifiable {
 
 struct LibrarySongsView: View {
     let snapshot: LibrarySnapshot
+    @EnvironmentObject private var chrome: BottomChromeModel
     var title: String = "歌曲"
     var headerArtwork: MusicTrack? = nil
     var artistName: String? = nil
@@ -413,6 +414,7 @@ struct LibrarySongsView: View {
                     }
                 }
                 .listStyle(.plain)
+                .trackBottomChrome(chrome)
             }
         }
         .navigationTitle(title)
@@ -635,6 +637,7 @@ struct ArtistAvatarView: View {
 
 struct LibraryArtistsView: View {
     let snapshot: LibrarySnapshot
+    @EnvironmentObject private var chrome: BottomChromeModel
     @State private var query = ""
     @State private var openFirst = false
 
@@ -682,6 +685,7 @@ struct LibraryArtistsView: View {
                     }
                 }
                 .listStyle(.plain)
+                .trackBottomChrome(chrome)
             }
         }
         .navigationTitle("歌手")
@@ -711,6 +715,7 @@ struct LibraryArtistsView: View {
 
 struct LibraryAlbumsView: View {
     let snapshot: LibrarySnapshot
+    @EnvironmentObject private var chrome: BottomChromeModel
     @State private var query = ""
 
     private var filtered: [(name: String, artist: String, songs: [LibraryTrack])] {
@@ -752,6 +757,7 @@ struct LibraryAlbumsView: View {
                     }
                 }
                 .listStyle(.plain)
+                .trackBottomChrome(chrome)
             }
         }
         .navigationTitle("专辑")

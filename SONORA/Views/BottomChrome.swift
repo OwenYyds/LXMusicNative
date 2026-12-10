@@ -69,12 +69,13 @@ final class BottomChromeModel: ObservableObject {
             return
         }
 
-        if offset <= 6 {
+        // 只有回到顶部才展开；其余情况只按「向下滑动」收起
+        if offset <= 8 {
             setCollapsed(false)
             return
         }
-        guard abs(delta) > 4 else { return }
-        setCollapsed(delta > 0)
+        guard delta > 4 else { return }
+        setCollapsed(true)
     }
 
     private func setCollapsed(_ value: Bool) {

@@ -173,7 +173,7 @@ extension ContentView {
         }
         .environmentObject(model)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            Color.clear.frame(height: model.chromeHeight - 8)
+            Color.clear.frame(height: model.chromeHeight)
         }
     }
 }
@@ -358,7 +358,7 @@ struct SettingsView: View {
                         .listRowSeparator(.hidden)
                 }
             }
-            .contentMargins(.bottom, 120, for: .scrollContent)
+
             .trackBottomChrome(chrome)
             .navigationTitle("设置")
             .navigationBarTitleDisplayMode(.inline)
@@ -401,6 +401,7 @@ struct SettingsView: View {
 
 
 struct DownloadsView: View {
+    @EnvironmentObject private var chrome: BottomChromeModel
     @EnvironmentObject private var downloads: DownloadManager
     @EnvironmentObject private var player: PlayerEngine
     @EnvironmentObject private var coordinator: PlaybackCoordinator
@@ -443,6 +444,7 @@ struct DownloadsView: View {
                     .onDelete(perform: downloads.remove)
                 }
                 .listStyle(.plain)
+                .trackBottomChrome(chrome)
             }
         }
         .navigationTitle("已下载")
@@ -565,6 +567,7 @@ struct DownloadsView: View {
 // MARK: - Custom playlists
 
 struct PlaylistsView: View {
+    @EnvironmentObject private var chrome: BottomChromeModel
     @EnvironmentObject private var store: PlaylistStore
     @EnvironmentObject private var coordinator: PlaybackCoordinator
     @State private var showCreate = false
@@ -604,6 +607,7 @@ struct PlaylistsView: View {
                     .onDelete(perform: store.remove)
                 }
                 .listStyle(.plain)
+                .trackBottomChrome(chrome)
             }
         }
         .navigationTitle("播放列表")
@@ -675,6 +679,7 @@ struct PlaylistsView: View {
 
 struct PlaylistDetailView: View {
     let playlistID: String
+    @EnvironmentObject private var chrome: BottomChromeModel
     @EnvironmentObject private var store: PlaylistStore
     @EnvironmentObject private var coordinator: PlaybackCoordinator
     @EnvironmentObject private var downloads: DownloadManager
@@ -713,6 +718,7 @@ struct PlaylistDetailView: View {
                     }
                 }
                 .listStyle(.plain)
+                .trackBottomChrome(chrome)
             } else {
                 ContentUnavailableView(
                     "歌单还是空的",
@@ -1038,7 +1044,7 @@ struct ChartSongsView: View {
             }
         }
         .listStyle(.plain)
-        .contentMargins(.bottom, 90, for: .scrollContent)
+
         .navigationTitle("\(board.platform.title) · \(board.name)")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct SourcesView: View {
     @EnvironmentObject private var sources: SourceManager
+    @EnvironmentObject private var chrome: BottomChromeModel
     @State private var showImporter = false
     @State private var sourceURL = ""
     @State private var localError: String?
@@ -121,7 +122,8 @@ struct SourcesView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .contentMargins(.bottom, 90, for: .scrollContent)
+
+            .trackBottomChrome(chrome)
             .navigationTitle("音源")
             .fileImporter(
                 isPresented: $showImporter,

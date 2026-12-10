@@ -280,7 +280,7 @@ struct SearchView: View {
         }
         .listStyle(.plain)
         .trackBottomChrome(chrome)
-        .contentMargins(.bottom, player.current == nil ? 0 : 96, for: .scrollContent)
+
         .onChange(of: chrome.scrollTopToken) { _, _ in
             guard let anchor = topAnchorID else { return }
             withAnimation(.easeInOut(duration: 0.3)) { proxy.scrollTo(anchor, anchor: .top) }
