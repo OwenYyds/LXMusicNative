@@ -68,8 +68,8 @@ App **不内置任何音源、Key 或音源链接**，音源由使用者自行�
 </tr>
 <tr>
 <td align="center"><img src="docs/screenshots/library-songs.jpg" width="240"><br><sub>歌曲（含下载标记）</sub></td>
+<td align="center"><img src="docs/screenshots/library-artists.jpg" width="240"><br><sub>歌手</sub></td>
 <td align="center"><img src="docs/screenshots/settings.jpg" width="240"><br><sub>设置 / 音源</sub></td>
-<td align="center"></td>
 </tr>
 </table>
 
@@ -131,6 +131,10 @@ App **不内置任何音源、Key 或音源链接**，音源由使用者自行�
 - 歌手、专辑自动分组，点进去是该歌手 / 专辑的歌曲
 - 每个分类（播放列表 / 歌手 / 专辑 / 歌曲 / 已下载）都有搜索框，支持模糊匹配（空格分词，多个关键词需同时命中）
 - 正在播放的歌曲：歌名变红 + 右侧三根跳动的红色竖条（暂停时静止），与 Apple Music 一致
+- 列表页顶部「播放 / 随机播放」按钮，行内「下载 + ⋯」菜单（Apple Music 同款布局）
+- 歌曲列表支持排序（最近添加 / 歌曲名称 / 歌手 / 专辑）与「只看已下载」筛选
+- 歌手列表使用圆形封面作为头像
+- 迷你播放器为浮动圆角卡片，含播放/暂停与下一首
 
 ### 其他
 
