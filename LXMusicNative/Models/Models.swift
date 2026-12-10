@@ -139,6 +139,10 @@ struct StoredSource: Codable, Identifiable, Equatable {
     var author: String
     var fileName: String
     var createdAt: Date = Date()
+    /// 通过链接导入时记录原始地址，用于自动更新；本地文件导入为 nil
+    var remoteURL: String? = nil
+    /// 上次更新时间
+    var updatedAt: Date? = nil
 }
 
 // MARK: - Errors

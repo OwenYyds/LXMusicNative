@@ -9,8 +9,7 @@ struct SourcesView: View {
     @State private var showRemoveConfirm = false
 
     var body: some View {
-        NavigationStack {
-            List {
+        List {
                 Section("当前音源") {
                     if let stored = sources.stored {
                         VStack(alignment: .leading, spacing: 6) {
@@ -133,7 +132,6 @@ struct SourcesView: View {
             } message: {
                 Text(sources.errorMessage ?? localError ?? "")
             }
-        }
     }
 
     private var isValidSourceURL: Bool {

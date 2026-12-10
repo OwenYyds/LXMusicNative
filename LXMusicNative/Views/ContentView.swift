@@ -17,19 +17,15 @@ struct ContentView: View {
             LibraryView()
                 .tabItem { Label("媒体库", systemImage: "square.stack") }
                 .tag(1)
-            SourcesView()
-                .tabItem { Label("音源", systemImage: "antenna.radiowaves.left.and.right") }
-                .tag(2)
             SettingsView()
                 .tabItem { Label("设置", systemImage: "gearshape") }
-                .tag(3)
+                .tag(2)
         }
         .task {
             #if DEBUG
             if let tab = ProcessInfo.processInfo.environment["LX_AUTO_TAB"] {
                 if tab == "library" || tab == "playlists" || tab == "downloads" { selectedTab = 1 }
-                if tab == "sources" { selectedTab = 2 }
-                if tab == "settings" { selectedTab = 3 }
+                if tab == "settings" || tab == "sources" { selectedTab = 2 }
                 if tab == "search" { selectedTab = 0 }
             }
             if ProcessInfo.processInfo.environment["LX_AUTO_TEST_LYRIC_WY"] == "1" {
@@ -120,16 +116,53 @@ struct ContentView: View {
 
 struct SettingsView: View {
     @AppStorage("lx.preferredQuality") private var preferredQualityRaw = AudioQuality.k128.rawValue
+
+    private var sourceStatusText: String {
+        guard let stored = sources.stored else { return "尚未导入" }
+        let state = sources.isLoading ? "加载中" : (sources.info == nil ? "未加载" : "已加载")
+        return "\(stored.name) · \(state)"
+    }
     @AppStorage("lx.downloadQuality") private var downloadQualityRaw = AudioQuality.k320.rawValue
     @EnvironmentObject private var sources: SourceManager
     @EnvironmentObject private var playlists: PlaylistStore
     @StateObject private var sync = LXSyncManager()
+    @AppStorage("lx.sourceAutoUpdate") private var sourceAutoUpdate = false
     @State private var cacheMessage: String?
     @State private var showPushConfirm = false
 
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    NavigationLink {
+                        SourcesView()
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "antenna.radiowaves.left.and.right")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .frame(width: 28, height: 28)
+                                .background(AM.accent, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("音源")
+                                Text(sourceStatusText)
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+
+                    Toggle("自动更新音源", isOn: $sourceAutoUpdate)
+                        .disabled(!sources.canAutoUpdate)
+                } header: {
+                    Text("音源")
+                } footer: {
+                    Text(sources.canAutoUpdate
+                         ? "每次打开 App 会检查音源地址，发现内容有变化就自动替换并重新加载。"
+                         : "只有通过链接导入的音源才能自动更新；本地文件导入不支持。")
+                }
+
                 Section {
                     Picker("音质偏好", selection: $preferredQualityRaw) {
                         ForEach(AudioQuality.allCases) { quality in
@@ -210,16 +243,6 @@ struct SettingsView: View {
                     Text("LX 数据同步")
                 } footer: {
                     Text("使用 LX Music 同步服务器（协议 v4）同步自定义歌单。拉取会替换本机自定义歌单；上传会用本机歌单覆盖服务器上的自定义歌单，请先拉取确认。")
-                }
-
-                Section("音源") {
-                    if let stored = sources.stored {
-                        LabeledContent("当前音源", value: stored.name)
-                        LabeledContent("状态", value: sources.isLoading ? "加载中" : (sources.info == nil ? "未加载" : "已加载"))
-                    } else {
-                        Text("尚未导入音源")
-                            .foregroundStyle(.secondary)
-                    }
                 }
 
                 Section("关于") {

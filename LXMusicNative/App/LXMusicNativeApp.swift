@@ -30,6 +30,8 @@ struct LXMusicNativeApp: App {
                 .environmentObject(playlists)
                 .task {
                     await sources.reloadIfNeeded()
+                    // 每次打开 App 检查音源更新（仅链接导入 + 已开启自动更新时生效）
+                    await sources.checkUpdateOnLaunch()
                 }
         }
     }

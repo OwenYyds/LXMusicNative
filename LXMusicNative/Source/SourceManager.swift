@@ -12,6 +12,9 @@ final class SourceManager: ObservableObject {
 
     init() {
         #if DEBUG
+        if ProcessInfo.processInfo.environment["LX_AUTO_SOURCE_AUTOUPDATE"] == "1" {
+            UserDefaults.standard.set(true, forKey: Self.autoUpdateKey)
+        }
         if let remote = ProcessInfo.processInfo.environment["LX_AUTO_SOURCE_URL"],
            !remote.isEmpty {
             Task { await importScript(fromRemote: remote) }
@@ -63,13 +66,17 @@ final class SourceManager: ObservableObject {
             guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
                 throw AppError.message("音源链接请求失败（HTTP \((response as? HTTPURLResponse)?.statusCode ?? -1)）")
             }
-            try await install(data: data, suggestedName: url.lastPathComponent.isEmpty ? "remote.js" : url.lastPathComponent)
+            try await install(
+                data: data,
+                suggestedName: url.lastPathComponent.isEmpty ? "remote.js" : url.lastPathComponent,
+                remoteURL: trimmed
+            )
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
-    private func install(data: Data, suggestedName: String) async throws {
+    private func install(data: Data, suggestedName: String, remoteURL: String? = nil) async throws {
         guard data.count <= 2_000_000, let text = String(data: data, encoding: .utf8) else {
             throw AppError.message("音源文件过大或不是 UTF-8 文本")
         }
@@ -77,12 +84,14 @@ final class SourceManager: ObservableObject {
         let fileName = try ScriptStore.importScript(data: data, originalName: suggestedName)
         let fallbackName = URL(fileURLWithPath: suggestedName).deletingPathExtension().lastPathComponent
         let metadata = Self.metadata(from: text, fallback: fallbackName.isEmpty ? "LX 音源" : fallbackName)
-        let record = StoredSource(
+        var record = StoredSource(
             name: metadata.name,
             version: metadata.version,
             author: metadata.author,
             fileName: fileName
         )
+        record.remoteURL = remoteURL ?? previous?.remoteURL
+        record.updatedAt = Date()
         stored = record
         save()
         MusicURLCache.shared.clear()
@@ -92,7 +101,50 @@ final class SourceManager: ObservableObject {
         if let previous, previous.fileName != fileName {
             ScriptStore.delete(named: previous.fileName)
         }
+        ScriptStore.removeAllExcept(named: fileName)
         await reload()
+    }
+
+    // MARK: - 自动更新
+
+    static let autoUpdateKey = "lx.sourceAutoUpdate"
+
+    var canAutoUpdate: Bool { stored?.remoteURL != nil }
+
+    var autoUpdateEnabled: Bool {
+        UserDefaults.standard.bool(forKey: Self.autoUpdateKey)
+    }
+
+    /// 每次启动检查：用音源地址重新下载脚本，内容有变化就替换并重新加载
+    @discardableResult
+    func checkUpdateOnLaunch() async -> Bool {
+        guard autoUpdateEnabled,
+              let stored,
+              let remote = stored.remoteURL,
+              let url = URL(string: remote) else { return false }
+        do {
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 20
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+                DebugLog.write("[SOURCE] update skipped http=\((response as? HTTPURLResponse)?.statusCode ?? -1)")
+                return false
+            }
+            guard let newText = String(data: data, encoding: .utf8), !newText.isEmpty else { return false }
+            let currentText = (try? ScriptStore.text(named: stored.fileName)) ?? ""
+            guard newText != currentText else {
+                DebugLog.write("[SOURCE] update checked, already latest")
+                return false
+            }
+            let name = url.lastPathComponent.isEmpty ? "remote.js" : url.lastPathComponent
+            try await install(data: data, suggestedName: name, remoteURL: remote)
+            DebugLog.write("[SOURCE] updated from remote")
+            return true
+        } catch {
+            DebugLog.write("[SOURCE] update failed \(error.localizedDescription)")
+            return false
+        }
     }
 
     func reload() async {
@@ -222,5 +274,13 @@ enum ScriptStore {
 
     static func delete(named name: String) {
         try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+    }
+
+    /// 清理除当前脚本外的历史文件，避免自动更新不断堆积
+    static func removeAllExcept(named keep: String) {
+        guard let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return }
+        for file in files where file.lastPathComponent != keep {
+            try? FileManager.default.removeItem(at: file)
+        }
     }
 }
