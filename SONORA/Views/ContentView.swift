@@ -105,6 +105,16 @@ struct ContentView: View {
         }
         .task {
             #if DEBUG
+            if ProcessInfo.processInfo.environment["LX_AUTO_PLAY_PLAYLIST"] == "1" {
+                try? await Task.sleep(nanoseconds: 2_500_000_000)
+                if let playlist = playlists.playlists.first {
+                    let index = Int(ProcessInfo.processInfo.environment["LX_AUTO_PLAYLIST_INDEX"] ?? "0") ?? 0
+                    let tracks = playlist.tracks.map(\.musicTrack)
+                    if tracks.indices.contains(index) {
+                        await coordinator.play(track: tracks[index], queue: tracks)
+                    }
+                }
+            }
             if ProcessInfo.processInfo.environment["LX_AUTO_COLLAPSE"] == "1" {
                 try? await Task.sleep(nanoseconds: 1_500_000_000)
                 model.isCollapsed = true
@@ -630,9 +640,12 @@ struct PlaylistsView: View {
         .task {
             #if DEBUG
             if ProcessInfo.processInfo.environment["LX_AUTO_PLAY_PLAYLIST"] == "1",
-               let playlist = store.playlists.first,
-               let first = playlist.tracks.first {
-                await coordinator.play(track: first.musicTrack, queue: playlist.tracks.map(\.musicTrack))
+               let playlist = store.playlists.first {
+                let index = Int(ProcessInfo.processInfo.environment["LX_AUTO_PLAYLIST_INDEX"] ?? "0") ?? 0
+                let tracks = playlist.tracks.map(\.musicTrack)
+                if tracks.indices.contains(index) {
+                    await coordinator.play(track: tracks[index], queue: tracks)
+                }
             }
             #endif
         }

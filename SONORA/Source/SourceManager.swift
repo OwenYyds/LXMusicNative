@@ -194,7 +194,15 @@ final class SourceManager: ObservableObject {
         guard info.sources[track.platform.rawValue] != nil else {
             throw AppError.message("当前音源不支持 \(track.platform.title)")
         }
-        let cacheKey = "\(stored.id.uuidString)|\(track.platform.rawValue)|\(track.songmid)|\(quality.rawValue)"
+        // 缓存键带上歌名与歌手：万一不同版本拿到同一个 songmid，也不会互相串用
+        let cacheKey = [
+            stored.id.uuidString,
+            track.platform.rawValue,
+            track.songmid,
+            track.name,
+            track.singer,
+            quality.rawValue,
+        ].joined(separator: "|")
         if let cached = MusicURLCache.shared.value(for: cacheKey) {
             return cached
         }
@@ -222,7 +230,13 @@ final class SourceManager: ObservableObject {
         guard capability.actions.contains("lyric") else {
             throw AppError.message("当前音源不支持歌词")
         }
-        let cacheKey = "\(stored.id.uuidString)|\(track.platform.rawValue)|\(track.songmid)"
+        let cacheKey = [
+            stored.id.uuidString,
+            track.platform.rawValue,
+            track.songmid,
+            track.name,
+            track.singer,
+        ].joined(separator: "|")
         if let cached = LyricCache.shared.value(for: cacheKey) {
             return cached
         }

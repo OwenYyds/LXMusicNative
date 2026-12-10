@@ -520,7 +520,7 @@ final class PlaybackCoordinator: ObservableObject {
         guard let url = URL(string: urlString) else {
             throw AppError.message("音源返回的地址无效")
         }
-        DebugLog.write("[URL] \(track.name) [\(quality.rawValue)] -> \(urlString)")
+        DebugLog.write("[URL] \(track.name)/\(track.songmid)/\(track.singer) [\(quality.rawValue)] -> \(urlString)")
         player.play(track: track, url: url, quality: quality)
     }
 

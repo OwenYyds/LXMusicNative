@@ -609,6 +609,23 @@ final class PlaylistStore: ObservableObject {
             let playlist = create(name: "测试歌单")
             add(track, to: playlist.id)
         }
+        if ProcessInfo.processInfo.environment["LX_AUTO_SEED_TWO"] == "1", playlists.isEmpty {
+            func make(_ songmid: String, _ singer: String) -> MusicTrack {
+                MusicTrack(
+                    platform: .kw, songmid: songmid, name: "一路向北", singer: singer,
+                    albumName: "测试专辑", albumId: "1", interval: "04:55", imageURL: nil,
+                    payload: [
+                        "source": "kw", "songmid": songmid, "name": "一路向北", "singer": singer,
+                        "albumName": "测试专辑", "albumId": "1", "interval": "04:55",
+                        "types": [["type": "128k"]], "_types": ["128k": [String: Any]()],
+                        "typeUrl": [String: Any](),
+                    ]
+                )
+            }
+            let playlist = create(name: "双版本歌单")
+            add(make("228908", "周杰伦"), to: playlist.id)
+            add(make("999001", "香香"), to: playlist.id)
+        }
         #endif
     }
 
