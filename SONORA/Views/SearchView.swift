@@ -319,7 +319,7 @@ struct SearchView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(track.name)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                 Text(rowSubtitle(for: track))
@@ -559,6 +559,17 @@ struct SearchPlaylistView: View {
                 } else {
                     List {
                         Section {
+                            AMPlayShuffleBar(
+                                isEnabled: !tracks.isEmpty,
+                                onPlay: { playAll() },
+                                onShuffle: { shuffleAll() }
+                            )
+                            .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
+                        }
+
+                        Section {
                             ForEach(tracks) { track in
                                 row(track)
                             }
@@ -569,16 +580,6 @@ struct SearchPlaylistView: View {
             }
             .navigationTitle(playlist.name)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        playAll()
-                    } label: {
-                        Image(systemName: "play.fill")
-                    }
-                    .disabled(tracks.isEmpty)
-                }
-            }
             .task { await load() }
             .sheet(item: $trackForPlaylist) { track in
                 AddToPlaylistView(track: track)
@@ -597,7 +598,7 @@ struct SearchPlaylistView: View {
             TrackCover(track: track, size: AM.rowCoverSize, cornerRadius: AM.coverCorner)
             VStack(alignment: .leading, spacing: 2) {
                 Text(track.name)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 17, weight: .semibold))
                     .lineLimit(1)
                 Text(track.albumName.isEmpty ? track.singer : "\(track.singer) · \(track.albumName)")
                     .font(.system(size: 13))
@@ -675,7 +676,14 @@ struct SearchPlaylistView: View {
 
     private func playAll() {
         guard let first = tracks.first else { return }
+        coordinator.isShuffle = false
         Task { await coordinator.play(track: first, queue: tracks) }
+    }
+
+    private func shuffleAll() {
+        guard let random = tracks.randomElement() else { return }
+        coordinator.isShuffle = true
+        Task { await coordinator.play(track: random, queue: tracks) }
     }
 
     private func isDownloaded(_ track: MusicTrack) -> Bool {

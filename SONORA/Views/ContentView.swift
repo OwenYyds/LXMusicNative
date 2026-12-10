@@ -328,6 +328,7 @@ struct DownloadsView: View {
     @EnvironmentObject private var player: PlayerEngine
     @EnvironmentObject private var coordinator: PlaybackCoordinator
     @State private var query = ""
+    @State private var trackForPlaylist: MusicTrack?
 
     private var filteredRecords: [DownloadRecord] {
         guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return downloads.records }
@@ -348,6 +349,17 @@ struct DownloadsView: View {
                 ContentUnavailableView.search(text: query)
             } else {
                 List {
+                    Section {
+                        AMPlayShuffleBar(
+                            isEnabled: !filteredRecords.isEmpty,
+                            onPlay: { playAll(filteredRecords) },
+                            onShuffle: { shuffleAll(filteredRecords) }
+                        )
+                        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                    }
+
                     ForEach(filteredRecords) { record in
                         row(record)
                     }
@@ -358,6 +370,9 @@ struct DownloadsView: View {
         }
         .navigationTitle("已下载")
         .searchable(text: $query, prompt: "搜索已下载歌曲")
+        .sheet(item: $trackForPlaylist) { track in
+            AddToPlaylistView(track: track)
+        }
         .onChange(of: downloads.errorMessage) { _, value in
             if let value, !value.isEmpty {
                 TipCenter.shared.error(value)
@@ -380,11 +395,11 @@ struct DownloadsView: View {
             TrackCover(track: track(for: record), size: AM.rowCoverSize, cornerRadius: AM.coverCorner)
             VStack(alignment: .leading, spacing: 2) {
                 Text(record.name)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(isCurrent ? AM.accent : Color.primary)
                     .lineLimit(1)
                 Text("\(record.singer) · \(record.quality)")
-                    .font(.system(size: 13))
+                    .font(.system(size: 15))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -396,6 +411,42 @@ struct DownloadsView: View {
                 .font(.system(size: 15))
                 .foregroundStyle(AM.accent)
                 .accessibilityLabel("已下载")
+
+            Menu {
+                Button {
+                    play(record)
+                } label: {
+                    Label(
+                        isCurrent && player.isPlaying ? "暂停" : "播放",
+                        systemImage: isCurrent && player.isPlaying ? "pause.fill" : "play.fill"
+                    )
+                }
+
+                Button {
+                    trackForPlaylist = record.musicTrack
+                } label: {
+                    Label("添加到歌单", systemImage: "text.badge.plus")
+                }
+
+                Button(role: .destructive) {
+                    if let index = downloads.records.firstIndex(where: { $0.id == record.id }) {
+                        downloads.remove(at: IndexSet(integer: index))
+                    }
+                } label: {
+                    Label("删除下载", systemImage: "trash")
+                }
+
+                Section {
+                    Text("\(record.platform.title) · \(record.quality)")
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 32, height: 36)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
         .contentShape(Rectangle())
         .listRowSeparator(.hidden)
@@ -405,19 +456,31 @@ struct DownloadsView: View {
         .onTapGesture { play(record) }
     }
 
+    private func playAll(_ records: [DownloadRecord]) {
+        guard let first = records.first else { return }
+        coordinator.isShuffle = false
+        play(first, queue: records)
+    }
+
+    private func shuffleAll(_ records: [DownloadRecord]) {
+        guard let random = records.randomElement() else { return }
+        coordinator.isShuffle = true
+        play(random, queue: records)
+    }
+
     private func track(for record: DownloadRecord) -> MusicTrack {
         var track = record.musicTrack
         track.localCoverURL = downloads.coverURL(record)
         return track
     }
 
-    private func play(_ record: DownloadRecord) {
-        if player.current?.id == record.id {
+    private func play(_ record: DownloadRecord, queue: [DownloadRecord]? = nil) {
+        if player.current?.id == record.id, queue == nil {
             player.toggle()
             return
         }
         Task {
-            await coordinator.play(record: record, queue: downloads.records)
+            await coordinator.play(record: record, queue: queue ?? downloads.records)
         }
     }
 }
@@ -430,6 +493,7 @@ struct PlaylistsView: View {
     @State private var showCreate = false
     @State private var newName = ""
     @State private var query = ""
+    @State private var openFirst = false
 
     private var filteredPlaylists: [UserPlaylist] {
         guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return store.playlists }
@@ -467,6 +531,18 @@ struct PlaylistsView: View {
         }
         .navigationTitle("播放列表")
         .searchable(text: $query, prompt: "搜索播放列表、歌曲")
+        .navigationDestination(isPresented: $openFirst) {
+            if let first = store.playlists.first {
+                PlaylistDetailView(playlistID: first.id)
+            }
+        }
+        .task {
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["LX_AUTO_OPEN_PLAYLIST"] == "1" {
+                openFirst = true
+            }
+            #endif
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -522,6 +598,7 @@ struct PlaylistDetailView: View {
     @EnvironmentObject private var store: PlaylistStore
     @EnvironmentObject private var coordinator: PlaybackCoordinator
     @EnvironmentObject private var downloads: DownloadManager
+    @EnvironmentObject private var sources: SourceManager
 
     private var playlist: UserPlaylist? { store.playlist(id: playlistID) }
 
@@ -533,8 +610,19 @@ struct PlaylistDetailView: View {
         Group {
             if let playlist, !playlist.tracks.isEmpty {
                 List {
+                    Section {
+                        AMPlayShuffleBar(
+                            isEnabled: !tracks.isEmpty,
+                            onPlay: { playAll() },
+                            onShuffle: { shuffleAll() }
+                        )
+                        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                    }
+
                     ForEach(playlist.tracks) { saved in
-                        row(saved)
+                        row(saved, playlistID: playlist.id)
                             .swipeActions {
                                 Button(role: .destructive) {
                                     store.removeTrack(saved.id, from: playlistID)
@@ -545,7 +633,6 @@ struct PlaylistDetailView: View {
                     }
                 }
                 .listStyle(.plain)
-                .contentMargins(.bottom, 90, for: .scrollContent)
             } else {
                 ContentUnavailableView(
                     "歌单还是空的",
@@ -555,35 +642,66 @@ struct PlaylistDetailView: View {
             }
         }
         .navigationTitle(playlist?.name ?? "歌单")
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    playAll()
-                } label: {
-                    Label("播放全部", systemImage: "play.fill")
-                }
-                .disabled(tracks.isEmpty)
-            }
-        }
+        .navigationBarTitleDisplayMode(.large)
     }
 
-    private func row(_ saved: SavedTrack) -> some View {
+    private func row(_ saved: SavedTrack, playlistID: String) -> some View {
         let track = track(for: saved)
+        let isCurrent = coordinator.currentTrack?.id == track.id
         return HStack(spacing: 12) {
-            TrackCover(track: track, size: 52, cornerRadius: 8)
-            VStack(alignment: .leading, spacing: 4) {
+            TrackCover(track: track, size: AM.rowCoverSize, cornerRadius: AM.coverCorner)
+            VStack(alignment: .leading, spacing: 2) {
                 Text(track.name)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(isCurrent ? AM.accent : Color.primary)
                     .lineLimit(1)
                 Text(track.subtitle)
-                    .font(.caption)
+                    .font(.system(size: 15))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
-            Spacer()
-            Image(systemName: "play.circle.fill")
-                .font(.title2)
+            Spacer(minLength: 8)
+
+            if isCurrent {
+                NowPlayingBars(isPlaying: coordinator.isPlaying)
+            }
+
+            Menu {
+                Button {
+                    Task { await coordinator.play(track: track, queue: tracks) }
+                } label: {
+                    Label("播放", systemImage: "play.fill")
+                }
+
+                Button {
+                    Task { await downloads.download(track: track, source: sources) }
+                } label: {
+                    Label("下载", systemImage: "arrow.down.circle")
+                }
+
+                Button(role: .destructive) {
+                    store.removeTrack(saved.id, from: playlistID)
+                } label: {
+                    Label("从歌单移除", systemImage: "minus.circle")
+                }
+
+                Section {
+                    Text("\(track.platform.title) · \(track.interval)")
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 32, height: 36)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
         .contentShape(Rectangle())
+        .listRowSeparator(.hidden)
+        .overlay(alignment: .bottom) {
+            AMHairline().padding(.leading, AM.rowCoverSize + 12)
+        }
         .onTapGesture {
             Task { await coordinator.play(track: track, queue: tracks) }
         }
@@ -601,7 +719,14 @@ struct PlaylistDetailView: View {
 
     private func playAll() {
         guard let first = tracks.first else { return }
+        coordinator.isShuffle = false
         Task { await coordinator.play(track: first, queue: tracks) }
+    }
+
+    private func shuffleAll() {
+        guard let random = tracks.randomElement() else { return }
+        coordinator.isShuffle = true
+        Task { await coordinator.play(track: random, queue: tracks) }
     }
 }
 

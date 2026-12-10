@@ -5,51 +5,59 @@ import AVKit
 
 struct MiniPlayerBar: View {
     @EnvironmentObject private var player: PlayerEngine
+    @EnvironmentObject private var coordinator: PlaybackCoordinator
     let track: MusicTrack
     @Binding var showPlayer: Bool
 
     var body: some View {
-        VStack(spacing: 0) {
-            AMHairline()
-            HStack(spacing: 12) {
-                TrackCover(track: track, size: AM.miniCoverSize, cornerRadius: AM.coverCorner)
+        HStack(spacing: 12) {
+            TrackCover(track: track, size: AM.miniCoverSize, cornerRadius: AM.coverCorner)
 
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(track.name)
-                        .font(.system(size: 15, weight: .semibold))
-                        .lineLimit(1)
-                    Text(track.singer)
-                        .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-
-                Spacer(minLength: 8)
-
-                Button {
-                    player.toggle()
-                } label: {
-                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 20, weight: .medium))
-                        .frame(width: 40, height: 40)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(track.name)
+                    .font(.system(size: 15, weight: .semibold))
+                    .lineLimit(1)
+                Text(track.singer)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
-            .padding(.horizontal, 12)
-            .frame(height: AM.miniPlayerHeight)
-        }
-        .background(.bar)
-        // 保留原有播放进度指示，仅改为贴边细线
-        .overlay(alignment: .bottomLeading) {
-            GeometryReader { proxy in
-                Rectangle()
-                    .fill(AM.accent)
-                    .frame(width: max(0, proxy.size.width * player.progress), height: 1.5)
+
+            Spacer(minLength: 8)
+
+            Button {
+                player.toggle()
+            } label: {
+                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 20, weight: .medium))
+                    .frame(width: 36, height: 36)
+                    .contentShape(Rectangle())
             }
-            .frame(height: 1.5)
+            .buttonStyle(.plain)
+
+            Button {
+                Task { await coordinator.next() }
+            } label: {
+                Image(systemName: "forward.fill")
+                    .font(.system(size: 18, weight: .medium))
+                    .frame(width: 36, height: 36)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
-        .contentShape(Rectangle())
+        .padding(.horizontal, 10)
+        .frame(height: AM.miniPlayerHeight)
+        .background(
+            Color(uiColor: .secondarySystemGroupedBackground),
+            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.06))
+        )
+        .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+        .padding(.horizontal, 8)
+        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .onTapGesture { showPlayer = true }
     }
 }

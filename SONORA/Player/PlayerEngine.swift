@@ -355,6 +355,9 @@ final class PlaybackCoordinator: ObservableObject {
         }
     }
 
+    /// 供列表行判断是否正在播放（协调器不直接暴露 player）
+    var isPlaying: Bool { player.isPlaying }
+
     var currentTrack: MusicTrack? {
         guard queue.indices.contains(currentIndex) else { return player.current }
         return queue[currentIndex]

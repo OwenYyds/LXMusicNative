@@ -99,6 +99,7 @@ enum LibraryPage: Hashable {
     case albums
     case songs
     case downloads
+    case recent
 }
 
 struct LibraryView: View {
@@ -116,40 +117,42 @@ struct LibraryView: View {
                         LibraryCategoryRow(
                             icon: "music.note.list",
                             color: AM.accent,
-                            title: "播放列表",
-                            count: playlists.playlists.count
+                            title: "播放列表"
                         )
                     }
                     NavigationLink(value: LibraryPage.artists) {
                         LibraryCategoryRow(
                             icon: "music.mic",
                             color: Color(red: 0.95, green: 0.45, blue: 0.25),
-                            title: "歌手",
-                            count: snapshot.artists.count
+                            title: "歌手"
                         )
                     }
                     NavigationLink(value: LibraryPage.albums) {
                         LibraryCategoryRow(
                             icon: "square.stack",
                             color: Color(red: 0.35, green: 0.55, blue: 0.95),
-                            title: "专辑",
-                            count: snapshot.albums.count
+                            title: "专辑"
                         )
                     }
                     NavigationLink(value: LibraryPage.songs) {
                         LibraryCategoryRow(
                             icon: "music.note",
                             color: Color(red: 0.55, green: 0.35, blue: 0.85),
-                            title: "歌曲",
-                            count: snapshot.songs.count
+                            title: "歌曲"
                         )
                     }
                     NavigationLink(value: LibraryPage.downloads) {
                         LibraryCategoryRow(
                             icon: "arrow.down.circle",
                             color: Color(red: 0.25, green: 0.65, blue: 0.45),
-                            title: "已下载",
-                            count: downloads.records.count
+                            title: "已下载"
+                        )
+                    }
+                    NavigationLink(value: LibraryPage.recent) {
+                        LibraryCategoryRow(
+                            icon: "clock",
+                            color: Color(red: 0.45, green: 0.45, blue: 0.5),
+                            title: "最近添加"
                         )
                     }
                 }
@@ -163,6 +166,13 @@ struct LibraryView: View {
                 case .albums: LibraryAlbumsView(snapshot: snapshot)
                 case .songs: LibrarySongsView(snapshot: snapshot)
                 case .downloads: DownloadsView()
+                case .recent:
+                    LibrarySongsView(
+                        snapshot: LibrarySnapshot(
+                            songs: Array(snapshot.songs.sorted { $0.addedAt > $1.addedAt }.prefix(30))
+                        ),
+                        title: "最近添加"
+                    )
                 }
             }
             .task(id: refreshKey) {
@@ -199,7 +209,6 @@ struct LibraryCategoryRow: View {
     let icon: String
     let color: Color
     let title: String
-    let count: Int
 
     var body: some View {
         HStack(spacing: 12) {
@@ -211,9 +220,6 @@ struct LibraryCategoryRow: View {
             Text(title)
                 .font(.system(size: 17))
             Spacer()
-            Text("\(count)")
-                .font(.system(size: 15))
-                .foregroundStyle(.secondary)
         }
         .padding(.vertical, 2)
     }
@@ -221,18 +227,74 @@ struct LibraryCategoryRow: View {
 
 // MARK: - 歌曲
 
+enum LibrarySongSort: String, CaseIterable, Identifiable {
+    case recent, name, artist, album
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .recent: return "最近添加"
+        case .name: return "歌曲名称"
+        case .artist: return "歌手"
+        case .album: return "专辑"
+        }
+    }
+}
+
 struct LibrarySongsView: View {
     let snapshot: LibrarySnapshot
+    var title: String = "歌曲"
     @EnvironmentObject private var coordinator: PlaybackCoordinator
     @EnvironmentObject private var player: PlayerEngine
     @EnvironmentObject private var downloads: DownloadManager
     @State private var query = ""
+    @State private var sort: LibrarySongSort = .recent
+    @State private var downloadedOnly = false
 
     private var filtered: [LibraryTrack] {
-        guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return snapshot.songs }
-        return snapshot.songs.filter {
-            LibrarySearch.matches(query, fields: [$0.track.name, $0.track.singer, $0.track.albumName])
+        var items = snapshot.songs
+        if downloadedOnly {
+            items = items.filter { $0.isDownloaded }
         }
+        if !query.trimmingCharacters(in: .whitespaces).isEmpty {
+            items = items.filter {
+                LibrarySearch.matches(query, fields: [$0.track.name, $0.track.singer, $0.track.albumName])
+            }
+        }
+        switch sort {
+        case .recent:
+            items.sort { $0.addedAt > $1.addedAt }
+        case .name:
+            items.sort { $0.track.name.localizedStandardCompare($1.track.name) == .orderedAscending }
+        case .artist:
+            items.sort {
+                if $0.track.singer != $1.track.singer {
+                    return $0.track.singer.localizedStandardCompare($1.track.singer) == .orderedAscending
+                }
+                return $0.track.name.localizedStandardCompare($1.track.name) == .orderedAscending
+            }
+        case .album:
+            items.sort {
+                if $0.track.albumName != $1.track.albumName {
+                    return $0.track.albumName.localizedStandardCompare($1.track.albumName) == .orderedAscending
+                }
+                return $0.track.name.localizedStandardCompare($1.track.name) == .orderedAscending
+            }
+        }
+        return items
+    }
+
+    private func play(from items: [LibraryTrack]) {
+        guard let first = items.first else { return }
+        coordinator.isShuffle = false
+        Task { await coordinator.play(track: first.track, queue: items.map(\.track)) }
+    }
+
+    private func shuffle(from items: [LibraryTrack]) {
+        guard let random = items.randomElement() else { return }
+        coordinator.isShuffle = true
+        Task { await coordinator.play(track: random.track, queue: items.map(\.track)) }
     }
 
     var body: some View {
@@ -247,6 +309,17 @@ struct LibrarySongsView: View {
                 ContentUnavailableView.search(text: query)
             } else {
                 List {
+                    Section {
+                        AMPlayShuffleBar(
+                            isEnabled: !filtered.isEmpty,
+                            onPlay: { play(from: filtered) },
+                            onShuffle: { shuffle(from: filtered) }
+                        )
+                        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                    }
+
                     ForEach(filtered) { item in
                         LibrarySongRow(item: item, queue: filtered.map(\.track))
                     }
@@ -254,9 +327,32 @@ struct LibrarySongsView: View {
                 .listStyle(.plain)
             }
         }
-        .navigationTitle("歌曲")
+        .navigationTitle(title)
         .navigationBarTitleDisplayMode(.large)
         .searchable(text: $query, prompt: "搜索歌曲、歌手、专辑")
+        .toolbar {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button {
+                    downloadedOnly.toggle()
+                } label: {
+                    Image(systemName: downloadedOnly
+                          ? "line.3.horizontal.decrease.circle.fill"
+                          : "line.3.horizontal.decrease.circle")
+                }
+                .accessibilityLabel(downloadedOnly ? "显示全部歌曲" : "只看已下载")
+
+                Menu {
+                    Picker("排序方式", selection: $sort) {
+                        ForEach(LibrarySongSort.allCases) { option in
+                            Text(option.title).tag(option)
+                        }
+                    }
+                    Toggle("只看已下载", isOn: $downloadedOnly)
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+            }
+        }
         .task {
             #if DEBUG
             if ProcessInfo.processInfo.environment["LX_AUTO_LIBRARY_PLAY"] == "1",
@@ -276,6 +372,8 @@ struct LibrarySongRow: View {
     @EnvironmentObject private var coordinator: PlaybackCoordinator
     @EnvironmentObject private var player: PlayerEngine
     @EnvironmentObject private var downloads: DownloadManager
+    @EnvironmentObject private var sources: SourceManager
+    @State private var trackForPlaylist: MusicTrack?
 
     private var isCurrent: Bool { player.current?.id == item.track.id }
 
@@ -285,11 +383,11 @@ struct LibrarySongRow: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.track.name)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(isCurrent ? AM.accent : Color.primary)
                     .lineLimit(1)
                 Text(subtitle)
-                    .font(.system(size: 13))
+                    .font(.system(size: 15))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -305,7 +403,58 @@ struct LibrarySongRow: View {
                     .font(.system(size: 15))
                     .foregroundStyle(AM.accent)
                     .accessibilityLabel("已下载")
+            } else if downloads.isDownloading(item.track) {
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(width: 32, height: 36)
+            } else {
+                Button {
+                    Task { await downloads.download(track: item.track, source: sources) }
+                } label: {
+                    Image(systemName: "arrow.down.circle")
+                        .font(.system(size: 17))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 32, height: 36)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("下载")
             }
+
+            Menu {
+                Button {
+                    if isCurrent { player.toggle() } else { playItem() }
+                } label: {
+                    Label(
+                        isCurrent && player.isPlaying ? "暂停" : "播放",
+                        systemImage: isCurrent && player.isPlaying ? "pause.fill" : "play.fill"
+                    )
+                }
+
+                Button {
+                    Task { await downloads.download(track: item.track, source: sources) }
+                } label: {
+                    Label(item.isDownloaded ? "已下载" : "下载", systemImage: "arrow.down.circle")
+                }
+                .disabled(item.isDownloaded)
+
+                Button {
+                    trackForPlaylist = item.track
+                } label: {
+                    Label("添加到歌单", systemImage: "text.badge.plus")
+                }
+
+                Section {
+                    Text("\(item.track.platform.title) · \(item.track.interval)")
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 32, height: 36)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
         }
         .contentShape(Rectangle())
         .listRowSeparator(.hidden)
@@ -316,9 +465,16 @@ struct LibrarySongRow: View {
             if player.current?.id == item.track.id {
                 player.toggle()
             } else {
-                Task { await coordinator.play(track: item.track, queue: queue) }
+                playItem()
             }
         }
+        .sheet(item: $trackForPlaylist) { track in
+            AddToPlaylistView(track: track)
+        }
+    }
+
+    private func playItem() {
+        Task { await coordinator.play(track: item.track, queue: queue) }
     }
 
     private var displayTrack: MusicTrack {

@@ -92,3 +92,40 @@ struct NowPlayingBars: View {
         return size * (0.3 + 0.7 * CGFloat(normalized))
     }
 }
+
+// MARK: - Play / Shuffle
+
+/// Apple Music 列表页顶部的「播放 / 随机播放」按钮组
+struct AMPlayShuffleBar: View {
+    var playTitle: String = "播放"
+    var shuffleTitle: String = "随机播放"
+    var isEnabled: Bool = true
+    let onPlay: () -> Void
+    let onShuffle: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            button(icon: "play.fill", title: playTitle, action: onPlay)
+            button(icon: "shuffle", title: shuffleTitle, action: onShuffle)
+        }
+        .disabled(!isEnabled)
+        .opacity(isEnabled ? 1 : 0.4)
+    }
+
+    private func button(icon: String, title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 16, weight: .semibold))
+                Text(title)
+                    .font(.system(size: 17, weight: .semibold))
+            }
+            .foregroundStyle(.primary)
+            .frame(maxWidth: .infinity)
+            .frame(height: 52)
+            .background(Color.primary.opacity(0.07), in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+}
