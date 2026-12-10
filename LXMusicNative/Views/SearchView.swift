@@ -334,6 +334,13 @@ struct SearchView: View {
 
             Spacer(minLength: 8)
 
+            if downloads.isDownloaded(track) {
+                Image(systemName: "arrow.down.circle.fill")
+                    .font(.system(size: 14))
+                    .foregroundStyle(AM.accent)
+                    .accessibilityLabel("已下载")
+            }
+
             if playingID == track.id {
                 ProgressView().controlSize(.small)
             } else if player.current?.id == track.id && player.isPlaying {

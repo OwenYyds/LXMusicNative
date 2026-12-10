@@ -14,26 +14,22 @@ struct ContentView: View {
             SearchView()
                 .tabItem { Label("搜索", systemImage: "magnifyingglass") }
                 .tag(0)
-            PlaylistsView()
-                .tabItem { Label("歌单", systemImage: "music.note.list") }
+            LibraryView()
+                .tabItem { Label("媒体库", systemImage: "square.stack") }
                 .tag(1)
-            DownloadsView()
-                .tabItem { Label("下载", systemImage: "arrow.down.circle") }
-                .tag(2)
             SourcesView()
                 .tabItem { Label("音源", systemImage: "antenna.radiowaves.left.and.right") }
-                .tag(3)
+                .tag(2)
             SettingsView()
                 .tabItem { Label("设置", systemImage: "gearshape") }
-                .tag(4)
+                .tag(3)
         }
         .task {
             #if DEBUG
             if let tab = ProcessInfo.processInfo.environment["LX_AUTO_TAB"] {
-                if tab == "playlists" { selectedTab = 1 }
-                if tab == "downloads" { selectedTab = 2 }
-                if tab == "sources" { selectedTab = 3 }
-                if tab == "settings" { selectedTab = 4 }
+                if tab == "library" || tab == "playlists" || tab == "downloads" { selectedTab = 1 }
+                if tab == "sources" { selectedTab = 2 }
+                if tab == "settings" { selectedTab = 3 }
                 if tab == "search" { selectedTab = 0 }
             }
             if ProcessInfo.processInfo.environment["LX_AUTO_TEST_LYRIC_WY"] == "1" {
@@ -291,73 +287,65 @@ struct DownloadsView: View {
     @EnvironmentObject private var coordinator: PlaybackCoordinator
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if downloads.records.isEmpty {
-                    ContentUnavailableView(
-                        "还没有下载",
-                        systemImage: "arrow.down.circle",
-                        description: Text("在搜索结果或播放页点下载，离线也能听")
-                    )
-                } else {
-                    List {
-                        ForEach(downloads.records) { record in
-                            row(record)
-                        }
-                        .onDelete(perform: downloads.remove)
+        Group {
+            if downloads.records.isEmpty {
+                ContentUnavailableView(
+                    "还没有下载",
+                    systemImage: "arrow.down.circle",
+                    description: Text("在搜索结果或播放页点下载，离线也能听")
+                )
+            } else {
+                List {
+                    ForEach(downloads.records) { record in
+                        row(record)
                     }
-                    .listStyle(.plain)
-                    .contentMargins(.bottom, 90, for: .scrollContent)
+                    .onDelete(perform: downloads.remove)
                 }
+                .listStyle(.plain)
             }
-            .navigationTitle("已下载")
-            .alert("下载失败", isPresented: Binding(
-                get: { downloads.errorMessage != nil },
-                set: { if !$0 { downloads.dismissError() } }
-            )) {
-                Button("好", role: .cancel) {}
-            } message: {
-                Text(downloads.errorMessage ?? "")
+        }
+        .navigationTitle("已下载")
+        .alert("下载失败", isPresented: Binding(
+            get: { downloads.errorMessage != nil },
+            set: { if !$0 { downloads.dismissError() } }
+        )) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(downloads.errorMessage ?? "")
+        }
+        .task {
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["LX_AUTO_PLAY_DOWNLOAD"] == "1",
+               let first = downloads.records.first {
+                play(first)
             }
-            .task {
-                #if DEBUG
-                if ProcessInfo.processInfo.environment["LX_AUTO_PLAY_DOWNLOAD"] == "1",
-                   let first = downloads.records.first {
-                    play(first)
-                }
-                #endif
-            }
+            #endif
         }
     }
 
     private func row(_ record: DownloadRecord) -> some View {
         HStack(spacing: 12) {
-            TrackCover(track: track(for: record), size: 52, cornerRadius: 8)
-            VStack(alignment: .leading, spacing: 4) {
+            TrackCover(track: track(for: record), size: AM.rowCoverSize, cornerRadius: AM.coverCorner)
+            VStack(alignment: .leading, spacing: 2) {
                 Text(record.name)
+                    .font(.system(size: 16, weight: .semibold))
                     .lineLimit(1)
-                Text(record.singer)
-                    .font(.caption)
+                Text("\(record.singer) · \(record.quality)")
+                    .font(.system(size: 13))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                HStack(spacing: 6) {
-                    Text(record.quality)
-                    Text(ByteCountFormatter.string(fromByteCount: record.fileSize, countStyle: .file))
-                    Text(record.downloadedAt, style: .date)
-                }
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
             }
-            Spacer()
-            Button {
-                play(record)
-            } label: {
-                Image(systemName: player.current?.id == record.id && player.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                    .font(.title2)
-            }
-            .buttonStyle(.plain)
+            Spacer(minLength: 8)
+            Image(systemName: "arrow.down.circle.fill")
+                .font(.system(size: 15))
+                .foregroundStyle(AM.accent)
+                .accessibilityLabel("已下载")
         }
         .contentShape(Rectangle())
+        .listRowSeparator(.hidden)
+        .overlay(alignment: .bottom) {
+            AMHairline().padding(.leading, AM.rowCoverSize + 12)
+        }
         .onTapGesture { play(record) }
     }
 
@@ -387,56 +375,53 @@ struct PlaylistsView: View {
     @State private var newName = ""
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if store.playlists.isEmpty {
-                    ContentUnavailableView(
-                        "还没有歌单",
-                        systemImage: "music.note.list",
-                        description: Text("点右上角 + 新建，再从搜索结果添加歌曲")
-                    )
-                } else {
-                    List {
-                        ForEach(store.playlists) { playlist in
-                            NavigationLink {
-                                PlaylistDetailView(playlistID: playlist.id)
-                            } label: {
-                                row(playlist)
-                            }
+        Group {
+            if store.playlists.isEmpty {
+                ContentUnavailableView(
+                    "还没有歌单",
+                    systemImage: "music.note.list",
+                    description: Text("点右上角 + 新建，再从搜索结果添加歌曲")
+                )
+            } else {
+                List {
+                    ForEach(store.playlists) { playlist in
+                        NavigationLink {
+                            PlaylistDetailView(playlistID: playlist.id)
+                        } label: {
+                            row(playlist)
                         }
-                        .onDelete(perform: store.remove)
                     }
-                    .listStyle(.plain)
-                    .contentMargins(.bottom, 90, for: .scrollContent)
+                    .onDelete(perform: store.remove)
+                }
+                .listStyle(.plain)
+            }
+        }
+        .navigationTitle("播放列表")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    newName = ""
+                    showCreate = true
+                } label: {
+                    Image(systemName: "plus")
                 }
             }
-            .navigationTitle("我的歌单")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        newName = ""
-                        showCreate = true
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                }
+        }
+        .alert("新建歌单", isPresented: $showCreate) {
+            TextField("歌单名称", text: $newName)
+            Button("创建") {
+                _ = store.create(name: newName)
             }
-            .alert("新建歌单", isPresented: $showCreate) {
-                TextField("歌单名称", text: $newName)
-                Button("创建") {
-                    _ = store.create(name: newName)
-                }
-                Button("取消", role: .cancel) {}
+            Button("取消", role: .cancel) {}
+        }
+        .task {
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["LX_AUTO_PLAY_PLAYLIST"] == "1",
+               let playlist = store.playlists.first,
+               let first = playlist.tracks.first {
+                await coordinator.play(track: first.musicTrack, queue: playlist.tracks.map(\.musicTrack))
             }
-            .task {
-                #if DEBUG
-                if ProcessInfo.processInfo.environment["LX_AUTO_PLAY_PLAYLIST"] == "1",
-                   let playlist = store.playlists.first,
-                   let first = playlist.tracks.first {
-                    await coordinator.play(track: first.musicTrack, queue: playlist.tracks.map(\.musicTrack))
-                }
-                #endif
-            }
+            #endif
         }
     }
 
