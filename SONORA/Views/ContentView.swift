@@ -173,16 +173,23 @@ struct SettingsView: View {
         return "\(short) (\(build))"
     }
 
+    private var sourceConfigured: Bool { sources.stored != nil }
+
     private var sourceStatusText: String {
-        guard let stored = sources.stored else { return "尚未导入" }
-        let state = sources.isLoading ? "加载中" : (sources.info == nil ? "未加载" : "已加载")
-        return "\(stored.name) · \(state)"
+        if !sourceConfigured { return "未配置" }
+        if sources.isLoading { return "加载中" }
+        return sources.info == nil ? "未配置" : "已配置"
+    }
+
+    private var sourceStatusColor: Color {
+        if !sourceConfigured { return .red }
+        if sources.isLoading { return .orange }
+        return sources.info == nil ? .red : .green
     }
     @AppStorage("lx.downloadQuality") private var downloadQualityRaw = AudioQuality.k320.rawValue
     @EnvironmentObject private var sources: SourceManager
     @EnvironmentObject private var playlists: PlaylistStore
     @StateObject private var sync = LXSyncManager()
-    @AppStorage("lx.sourceAutoUpdate") private var sourceAutoUpdate = false
     @AppStorage("lx.showLyricTranslation") private var showLyricTranslation = true
     @EnvironmentObject private var chrome: BottomChromeModel
 
@@ -202,22 +209,22 @@ struct SettingsView: View {
                                 .background(AM.accent, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("音源")
-                                Text(sourceStatusText)
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
+                                HStack(spacing: 5) {
+                                    Circle()
+                                        .fill(sourceStatusColor)
+                                        .frame(width: 7, height: 7)
+                                    Text(sourceStatusText)
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(.secondary)
+                                }
                             }
                         }
                     }
 
-                    Toggle("自动更新音源", isOn: $sourceAutoUpdate)
-                        .disabled(!sources.canAutoUpdate)
                 } header: {
                     Text("音源")
                 } footer: {
-                    Text(sources.canAutoUpdate
-                         ? "每次打开 App 会检查音源地址，发现内容有变化就自动替换并重新加载。"
-                         : "只有通过链接导入的音源才能自动更新；本地文件导入不支持。")
+                    Text("通过链接导入的音源会在每次打开 App 时自动检查更新，有变化会用链接重新下载并提示。")
                 }
 
                 Section {

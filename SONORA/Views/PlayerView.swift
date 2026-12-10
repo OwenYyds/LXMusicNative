@@ -907,19 +907,19 @@ struct LyricsPanel: View {
     }
 
     private func lineView(_ line: LyricLine, isActive: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .center, spacing: 3) {
             Text(line.text.isEmpty ? "♪" : line.text)
                 .font(.system(size: isActive ? 22 : 17, weight: isActive ? .bold : .medium))
                 .foregroundStyle(isActive ? Color.primary : Color.primary.opacity(0.42))
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, alignment: .center)
                 .animation(.easeInOut(duration: 0.2), value: isActive)
             if showTranslation, let translation = line.translation, !translation.isEmpty {
                 Text(translation)
                     .font(.system(size: isActive ? 15 : 13))
                     .foregroundStyle(isActive ? Color.primary.opacity(0.72) : Color.primary.opacity(0.32))
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, alignment: .center)
             }
         }
     }

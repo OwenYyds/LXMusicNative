@@ -30,8 +30,15 @@ struct SONORAApp: App {
                 .environmentObject(playlists)
                 .task {
                     await sources.reloadIfNeeded()
-                    // 每次打开 App 检查音源更新（仅链接导入 + 已开启自动更新时生效）
-                    await sources.checkUpdateOnLaunch()
+                    // 每次打开 App 用音源链接检查更新，有变化就自动替换，并用 tips 告知结果
+                    switch await sources.checkUpdateOnLaunch() {
+                    case .updated:
+                        TipCenter.shared.show("音源已自动更新到最新版本", symbol: "arrow.triangle.2.circlepath", tint: .green)
+                    case .failed(let message):
+                        TipCenter.shared.error("音源更新失败：\(message)")
+                    case .upToDate, .skipped:
+                        break
+                    }
                 }
         }
     }

@@ -12,9 +12,6 @@ final class SourceManager: ObservableObject {
 
     init() {
         #if DEBUG
-        if ProcessInfo.processInfo.environment["LX_AUTO_SOURCE_AUTOUPDATE"] == "1" {
-            UserDefaults.standard.set(true, forKey: Self.autoUpdateKey)
-        }
         if let remote = ProcessInfo.processInfo.environment["LX_AUTO_SOURCE_URL"],
            !remote.isEmpty {
             Task { await importScript(fromRemote: remote) }
@@ -107,43 +104,47 @@ final class SourceManager: ObservableObject {
 
     // MARK: - 自动更新
 
-    static let autoUpdateKey = "lx.sourceAutoUpdate"
-
     var canAutoUpdate: Bool { stored?.remoteURL != nil }
 
-    var autoUpdateEnabled: Bool {
-        UserDefaults.standard.bool(forKey: Self.autoUpdateKey)
+    /// 音源更新结果，用于给用户一个明确的 tips
+    enum UpdateResult {
+        case skipped            // 没有链接来源，无法更新
+        case upToDate
+        case updated
+        case failed(String)
     }
 
     /// 每次启动检查：用音源地址重新下载脚本，内容有变化就替换并重新加载
     @discardableResult
-    func checkUpdateOnLaunch() async -> Bool {
-        guard autoUpdateEnabled,
-              let stored,
+    func checkUpdateOnLaunch() async -> UpdateResult {
+        guard let stored,
               let remote = stored.remoteURL,
-              let url = URL(string: remote) else { return false }
+              let url = URL(string: remote) else { return .skipped }
         do {
             var request = URLRequest(url: url)
             request.timeoutInterval = 20
             request.cachePolicy = .reloadIgnoringLocalCacheData
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
-                DebugLog.write("[SOURCE] update skipped http=\((response as? HTTPURLResponse)?.statusCode ?? -1)")
-                return false
+                let code = (response as? HTTPURLResponse)?.statusCode ?? -1
+                DebugLog.write("[SOURCE] update skipped http=\(code)")
+                return .failed("音源更新检查失败（HTTP \(code)）")
             }
-            guard let newText = String(data: data, encoding: .utf8), !newText.isEmpty else { return false }
+            guard let newText = String(data: data, encoding: .utf8), !newText.isEmpty else {
+                return .failed("音源更新内容为空")
+            }
             let currentText = (try? ScriptStore.text(named: stored.fileName)) ?? ""
             guard newText != currentText else {
                 DebugLog.write("[SOURCE] update checked, already latest")
-                return false
+                return .upToDate
             }
             let name = url.lastPathComponent.isEmpty ? "remote.js" : url.lastPathComponent
             try await install(data: data, suggestedName: name, remoteURL: remote)
             DebugLog.write("[SOURCE] updated from remote")
-            return true
+            return .updated
         } catch {
             DebugLog.write("[SOURCE] update failed \(error.localizedDescription)")
-            return false
+            return .failed(error.localizedDescription)
         }
     }
 
