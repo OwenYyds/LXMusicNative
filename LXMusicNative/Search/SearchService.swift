@@ -1097,3 +1097,174 @@ extension SearchService {
         }
     }
 }
+
+// MARK: - 聚合搜索（全平台一次搜索）
+
+extension SearchService {
+    /// 平台排序权重：相同音质时网易云、QQ 优先
+    static func platformPriority(_ platform: MusicPlatform) -> Int {
+        switch platform {
+        case .wy: return 0
+        case .tx: return 1
+        case .kg: return 2
+        case .kw: return 3
+        case .mg: return 4
+        }
+    }
+
+    /// 一次搜索全部平台，按“音质 > 平台优先级 > 相关性”排序并去重。
+    func searchAll(keyword: String, page: Int, limit: Int = 20) async -> [MusicTrack] {
+        let platforms = MusicPlatform.searchable
+        var merged: [MusicTrack] = []
+
+        await withTaskGroup(of: [MusicTrack].self) { group in
+            for platform in platforms {
+                group.addTask { [self] in
+                    (try? await search(platform: platform, keyword: keyword, page: page, limit: limit)) ?? []
+                }
+            }
+            for await tracks in group {
+                merged.append(contentsOf: tracks)
+            }
+        }
+
+        let scored = merged.compactMap { track -> (MusicTrack, Int, Int)? in
+            let relevance = Self.relevance(track: track, keyword: keyword)
+            guard relevance > 0 else { return nil }
+            let quality = track.qualityOptions.map(\.rank).max() ?? 0
+            return (track, quality, relevance)
+        }
+
+        let sorted = scored.sorted { lhs, rhs in
+            // 音质优先，其次相关性，最后平台优先级（同音质同相关性时网易云/QQ 在前）
+            if lhs.1 != rhs.1 { return lhs.1 > rhs.1 }
+            if lhs.2 != rhs.2 { return lhs.2 > rhs.2 }
+            let lp = Self.platformPriority(lhs.0.platform)
+            let rp = Self.platformPriority(rhs.0.platform)
+            if lp != rp { return lp < rp }
+            return lhs.0.name < rhs.0.name
+        }
+
+        var seen = Set<String>()
+        var result: [MusicTrack] = []
+        for item in sorted {
+            let key = Self.dedupeKey(item.0)
+            if seen.contains(key) { continue }
+            seen.insert(key)
+            result.append(item.0)
+        }
+        DebugLog.write("[SEARCH] all platforms merged=\(merged.count) kept=\(result.count)")
+        return result
+    }
+
+    /// 一次搜索全部平台的歌单
+    func searchPlaylistsAll(keyword: String, page: Int, limit: Int = 20) async -> [PlaylistResult] {
+        let platforms: [MusicPlatform] = [.wy, .tx, .kg, .kw]
+        var merged: [PlaylistResult] = []
+        await withTaskGroup(of: [PlaylistResult].self) { group in
+            for platform in platforms {
+                group.addTask { [self] in
+                    (try? await searchPlaylists(platform: platform, keyword: keyword, page: page, limit: limit)) ?? []
+                }
+            }
+            for await items in group { merged.append(contentsOf: items) }
+        }
+        let normalized = Self.normalizeForMatch(keyword)
+        var seen = Set<String>()
+        return merged
+            .filter { $0.name.isEmpty == false }
+            .sorted { lhs, rhs in
+                let lp = Self.platformPriority(lhs.platform)
+                let rp = Self.platformPriority(rhs.platform)
+                let lMatch = Self.normalizeForMatch(lhs.name).contains(normalized) ? 1 : 0
+                let rMatch = Self.normalizeForMatch(rhs.name).contains(normalized) ? 1 : 0
+                if lMatch != rMatch { return lMatch > rMatch }
+                if lp != rp { return lp < rp }
+                return lhs.trackCount > rhs.trackCount
+            }
+            .filter { item in
+                let key = Self.normalizeForMatch(item.name)
+                if seen.contains(key) { return false }
+                seen.insert(key)
+                return true
+            }
+    }
+
+    /// 一次搜索全部平台的歌手
+    func searchArtistsAll(keyword: String, page: Int, limit: Int = 20) async -> [ArtistResult] {
+        let platforms: [MusicPlatform] = [.wy, .kg, .kw]
+        var merged: [ArtistResult] = []
+        await withTaskGroup(of: [ArtistResult].self) { group in
+            for platform in platforms {
+                group.addTask { [self] in
+                    (try? await searchArtists(platform: platform, keyword: keyword, page: page, limit: limit)) ?? []
+                }
+            }
+            for await items in group { merged.append(contentsOf: items) }
+        }
+        let normalized = Self.normalizeForMatch(keyword)
+        var seen = Set<String>()
+        return merged
+            .sorted { lhs, rhs in
+                let lName = Self.normalizeForMatch(lhs.name)
+                let rName = Self.normalizeForMatch(rhs.name)
+                let lScore = Self.nameRelevance(lName, keyword: normalized)
+                let rScore = Self.nameRelevance(rName, keyword: normalized)
+                if lScore != rScore { return lScore > rScore }
+                let lp = Self.platformPriority(lhs.platform)
+                let rp = Self.platformPriority(rhs.platform)
+                if lp != rp { return lp < rp }
+                return lhs.songCount > rhs.songCount
+            }
+            .filter { item in
+                let key = Self.normalizeForMatch(item.name)
+                if seen.contains(key) { return false }
+                seen.insert(key)
+                return true
+            }
+    }
+
+    /// 名称相关性：完全一致 > 前缀 > 包含 > 其它
+    private static func nameRelevance(_ name: String, keyword: String) -> Int {
+        if name == keyword { return 3 }
+        if name.hasPrefix(keyword) { return 2 }
+        if name.contains(keyword) { return 1 }
+        return 0
+    }
+
+    static func normalizeForMatch(_ text: String) -> String {
+        let allowed = CharacterSet.alphanumerics
+        return String(text.lowercased().unicodeScalars.filter { allowed.contains($0) })
+    }
+
+    /// 关键词按空格拆词，每个词都必须命中歌名/歌手/专辑之一
+    private static func relevance(track: MusicTrack, keyword: String) -> Int {
+        let tokens = keyword.split(whereSeparator: { $0 == " " || $0 == "\u{3000}" })
+            .map { normalizeForMatch(String($0)) }
+            .filter { !$0.isEmpty }
+        guard !tokens.isEmpty else { return 1 }
+
+        let name = normalizeForMatch(track.name)
+        let singer = normalizeForMatch(track.singer)
+        let album = normalizeForMatch(track.albumName)
+
+        var nameHits = 0
+        var singerHits = 0
+        for token in tokens {
+            if name.contains(token) { nameHits += 1 }
+            else if singer.contains(token) { singerHits += 1 }
+            else if album.contains(token) { /* 专辑命中不加分，但不算失配 */ }
+            else { return 0 }
+        }
+        // 歌手命中权重更高：避免“歌名里堆关键词”的翻唱/伴奏排在原曲前面
+        var score = nameHits * 40 + singerHits * 60
+        if tokens.contains(name) { score += 100 }
+        return score
+    }
+
+    private static func dedupeKey(_ track: MusicTrack) -> String {
+        let name = normalizeForMatch(track.name)
+        let singer = normalizeForMatch(track.singer)
+        return "\(name)|\(singer)"
+    }
+}

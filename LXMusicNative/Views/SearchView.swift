@@ -9,7 +9,6 @@ struct SearchView: View {
 
     @AppStorage("lx.preferredQuality") private var preferredQualityRaw = AudioQuality.k128.rawValue
     @State private var keyword = ""
-    @State private var platform: MusicPlatform = .kw
     @State private var results: [MusicTrack] = []
     @State private var isSearching = false
     @State private var isLoadingMore = false
@@ -31,15 +30,6 @@ struct SearchView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                Picker("平台", selection: $platform) {
-                    ForEach(MusicPlatform.searchable) { item in
-                        Text(item.title).tag(item)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-
                 Picker("类型", selection: $scope) {
                     ForEach(SearchScope.allCases) { item in
                         Text(item.title).tag(item)
@@ -73,12 +63,6 @@ struct SearchView: View {
             .onSubmit(of: .search) {
                 Task { await search(reset: true) }
             }
-            .onChange(of: platform) { _, _ in
-                clearResults()
-                let text = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !text.isEmpty else { return }
-                Task { await search(reset: true) }
-            }
             .onChange(of: scope) { _, _ in
                 clearResults()
                 let text = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -87,10 +71,6 @@ struct SearchView: View {
             }
             .task {
                 #if DEBUG
-                if let platformValue = ProcessInfo.processInfo.environment["LX_AUTO_PLATFORM"],
-                   let autoPlatform = MusicPlatform(rawValue: platformValue) {
-                    platform = autoPlatform
-                }
                 if let qualityValue = ProcessInfo.processInfo.environment["LX_AUTO_QUALITY"],
                    let autoQuality = AudioQuality(rawValue: qualityValue) {
                     preferredQualityRaw = autoQuality.rawValue
@@ -126,10 +106,6 @@ struct SearchView: View {
                             await sources.reloadIfNeeded()
                         }
                         await play(first)
-                    }
-                    if ProcessInfo.processInfo.environment["LX_AUTO_SWITCH"] == "1" {
-                        try? await Task.sleep(nanoseconds: 2_000_000_000)
-                        platform = platform == .kw ? .kg : .kw
                     }
                     if ProcessInfo.processInfo.environment["LX_AUTO_NEXT"] == "1" {
                         try? await Task.sleep(nanoseconds: 2_000_000_000)
@@ -201,7 +177,7 @@ struct SearchView: View {
     private var emptyDescription: String {
         switch scope {
         case .songs:
-            return "输入歌曲、歌手或专辑，支持 KW / KG / QQ / 网易云 / 咪咕"
+            return "一次搜索酷我、酷狗、QQ音乐、网易云、咪咕"
         case .playlists:
             return "输入关键词搜索歌单，点开即可播放"
         case .artists:
@@ -383,33 +359,29 @@ struct SearchView: View {
             page = 1
             clearResults()
         }
-        DebugLog.write("[SEARCH] \(scope.rawValue) \(platform.rawValue) \(text)")
+        DebugLog.write("[SEARCH] \(scope.rawValue) all \(text) page=\(page)")
         isSearching = true
         errorMessage = nil
         do {
             switch scope {
             case .songs:
-                let items = try await SearchService.shared.search(platform: platform, keyword: text, page: page)
+                let items = await SearchService.shared.searchAll(keyword: text, page: page)
                 guard searchToken == token else { return }
                 if reset { results = items } else { results.append(contentsOf: items) }
                 hasMore = !items.isEmpty
                 let snapshot = results
                 Task { await enrichCovers(snapshot, token: token) }
             case .playlists:
-                let items = try await SearchService.shared.searchPlaylists(platform: platform, keyword: text, page: page)
+                let items = await SearchService.shared.searchPlaylistsAll(keyword: text, page: page)
                 guard searchToken == token else { return }
                 if reset { playlistResults = items } else { playlistResults.append(contentsOf: items) }
                 hasMore = !items.isEmpty
             case .artists:
-                let items = try await SearchService.shared.searchArtists(platform: platform, keyword: text, page: page)
+                let items = await SearchService.shared.searchArtistsAll(keyword: text, page: page)
                 guard searchToken == token else { return }
                 if reset { artistResults = items } else { artistResults.append(contentsOf: items) }
                 hasMore = !items.isEmpty
             }
-        } catch {
-            guard searchToken == token else { return }
-            errorMessage = error.localizedDescription
-            hasMore = false
         }
         if searchToken == token {
             isSearching = false
@@ -421,33 +393,25 @@ struct SearchView: View {
         isLoadingMore = true
         defer { isLoadingMore = false }
         let token = searchToken
-        let requestedPlatform = platform
         let requestedScope = scope
         page += 1
         let text = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
-        do {
-            switch requestedScope {
-            case .songs:
-                let items = try await SearchService.shared.search(platform: requestedPlatform, keyword: text, page: page)
-                guard searchToken == token, platform == requestedPlatform, scope == requestedScope else { return }
-                results.append(contentsOf: items)
-                hasMore = !items.isEmpty
-            case .playlists:
-                let items = try await SearchService.shared.searchPlaylists(platform: requestedPlatform, keyword: text, page: page)
-                guard searchToken == token, platform == requestedPlatform, scope == requestedScope else { return }
-                playlistResults.append(contentsOf: items)
-                hasMore = !items.isEmpty
-            case .artists:
-                let items = try await SearchService.shared.searchArtists(platform: requestedPlatform, keyword: text, page: page)
-                guard searchToken == token, platform == requestedPlatform, scope == requestedScope else { return }
-                artistResults.append(contentsOf: items)
-                hasMore = !items.isEmpty
-            }
-        } catch {
-            guard searchToken == token, platform == requestedPlatform, scope == requestedScope else { return }
-            errorMessage = error.localizedDescription
-            page = max(1, page - 1)
-            hasMore = false
+        switch requestedScope {
+        case .songs:
+            let items = await SearchService.shared.searchAll(keyword: text, page: page)
+            guard searchToken == token, scope == requestedScope else { return }
+            results.append(contentsOf: items)
+            hasMore = !items.isEmpty
+        case .playlists:
+            let items = await SearchService.shared.searchPlaylistsAll(keyword: text, page: page)
+            guard searchToken == token, scope == requestedScope else { return }
+            playlistResults.append(contentsOf: items)
+            hasMore = !items.isEmpty
+        case .artists:
+            let items = await SearchService.shared.searchArtistsAll(keyword: text, page: page)
+            guard searchToken == token, scope == requestedScope else { return }
+            artistResults.append(contentsOf: items)
+            hasMore = !items.isEmpty
         }
     }
 
