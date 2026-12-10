@@ -574,19 +574,19 @@ struct PlaylistsView: View {
     private func row(_ playlist: UserPlaylist) -> some View {
         HStack(spacing: 12) {
             if let first = playlist.tracks.first {
-                TrackCover(track: first.musicTrack, size: 52, cornerRadius: 8)
+                TrackCover(track: first.musicTrack, size: AM.rowCoverSize, cornerRadius: AM.coverCorner)
             } else {
-                RoundedRectangle(cornerRadius: 8)
+                RoundedRectangle(cornerRadius: AM.coverCorner)
                     .fill(Color.secondary.opacity(0.12))
-                    .frame(width: 52, height: 52)
+                    .frame(width: AM.rowCoverSize, height: AM.rowCoverSize)
                     .overlay(Image(systemName: "music.note.list").foregroundStyle(.secondary))
             }
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(playlist.name)
-                    .font(.body)
+                    .font(.system(size: 17, weight: .semibold))
                     .lineLimit(1)
-                Text("\(playlist.tracks.count) 首")
-                    .font(.caption)
+                Text("歌单 · \(playlist.tracks.count) 首")
+                    .font(.system(size: 15))
                     .foregroundStyle(.secondary)
             }
         }
