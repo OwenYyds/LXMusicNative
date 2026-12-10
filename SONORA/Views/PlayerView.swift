@@ -111,13 +111,14 @@ struct PlayerView: View {
     @State private var revealLyrics = false
     @State private var backgroundImage: UIImage?
     @StateObject private var lyrics = LyricsController()
+    @Environment(\.colorScheme) private var colorScheme
 
     private var hasLyrics: Bool { lyrics.status == .loaded }
 
     var body: some View {
         VStack(spacing: 0) {
                 Capsule()
-                    .fill(.white.opacity(0.35))
+                    .fill(Color.primary.opacity(0.3))
                     .frame(width: 36, height: 5)
                     .padding(.top, 8)
 
@@ -188,8 +189,6 @@ struct PlayerView: View {
         }
         .animation(.easeInOut(duration: 0.22), value: coordinator.transientMessage)
         .statusBarHidden(false)
-        // 只在播放页真正展示时强制深色；隐藏时不能影响全局（否则一播放就整机变暗）
-        .preferredColorScheme(isPresented ? .dark : nil)
         .onChange(of: isPresented) { _, presented in
             if presented {
                 revealLyrics = false
@@ -239,6 +238,11 @@ struct PlayerView: View {
 
     // MARK: - 背景
 
+    /// 深色模式用黑色压暗，浅色模式用白色提亮，保证文字在两种外观下都可读
+    private var scrim: Color {
+        colorScheme == .dark ? .black : .white
+    }
+
     private var background: some View {
         ZStack {
             if let image = backgroundImage {
@@ -255,9 +259,9 @@ struct PlayerView: View {
             }
             LinearGradient(
                 stops: [
-                    .init(color: .black.opacity(0.28), location: 0),
-                    .init(color: .black.opacity(0.18), location: 0.45),
-                    .init(color: .black.opacity(0.55), location: 1),
+                    .init(color: scrim.opacity(colorScheme == .dark ? 0.28 : 0.42), location: 0),
+                    .init(color: scrim.opacity(colorScheme == .dark ? 0.18 : 0.30), location: 0.45),
+                    .init(color: scrim.opacity(colorScheme == .dark ? 0.55 : 0.62), location: 1),
                 ],
                 startPoint: .top,
                 endPoint: .bottom
@@ -276,11 +280,11 @@ struct PlayerView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(player.current?.name ?? "未在播放")
                     .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
                 Text(player.current?.singer ?? "")
                     .font(.system(size: 15))
-                    .foregroundStyle(.white.opacity(0.7))
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
 
@@ -291,7 +295,7 @@ struct PlayerView: View {
             } label: {
                 Image(systemName: "star")
                     .font(.system(size: 19))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                     .frame(width: 34, height: 34)
                     .contentShape(Rectangle())
             }
@@ -325,7 +329,7 @@ struct PlayerView: View {
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                     .frame(width: 34, height: 34)
                     .contentShape(Rectangle())
             }
@@ -360,7 +364,7 @@ struct PlayerView: View {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     Text(coordinator.isShuffle ? "随机播放队列" : "待播清单")
                         .font(.system(size: 20, weight: .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.primary)
                         .padding(.bottom, 8)
 
                     ForEach(coordinator.queue.indices, id: \.self) { index in
@@ -387,10 +391,10 @@ struct PlayerView: View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(isOn ? Color.black : Color.white.opacity(0.85))
+                .foregroundStyle(isOn ? Color(uiColor: .systemBackground) : Color.primary.opacity(0.85))
                 .frame(width: 62, height: 38)
                 .background(
-                    Capsule().fill(isOn ? Color.white : Color.white.opacity(0.12))
+                    Capsule().fill(isOn ? Color.primary : Color.primary.opacity(0.1))
                 )
                 .contentShape(Capsule())
         }
@@ -405,11 +409,11 @@ struct PlayerView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(track.name)
                     .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(index == coordinator.currentIndex ? AM.accent : Color.white)
+                    .foregroundStyle(index == coordinator.currentIndex ? AM.accent : Color.primary)
                     .lineLimit(1)
                 Text(track.singer)
                     .font(.system(size: 15))
-                    .foregroundStyle(.white.opacity(0.65))
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
@@ -418,7 +422,7 @@ struct PlayerView: View {
             } else {
                 Image(systemName: "line.3.horizontal")
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.4))
+                    .foregroundStyle(.tertiary)
             }
         }
         .padding(.vertical, 6)
@@ -481,7 +485,7 @@ struct PlayerView: View {
                 get: { player.progress },
                 set: { player.seek(to: $0) }
             ), in: 0...1)
-            .tint(.white)
+            .tint(.primary)
             .disabled(player.duration <= 0)
 
             HStack {
@@ -490,7 +494,7 @@ struct PlayerView: View {
                 Text(remainingString())
             }
             .font(.system(size: 11).monospacedDigit())
-            .foregroundStyle(.white.opacity(0.6))
+            .foregroundStyle(.secondary)
         }
     }
 
@@ -501,7 +505,7 @@ struct PlayerView: View {
             } label: {
                 Image(systemName: "backward.fill")
                     .font(.system(size: 28))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                     .frame(width: 56, height: 56)
                     .contentShape(Rectangle())
             }
@@ -510,7 +514,7 @@ struct PlayerView: View {
             } label: {
                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: 44))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                     .frame(width: 74, height: 74)
                     .contentShape(Rectangle())
             }
@@ -519,7 +523,7 @@ struct PlayerView: View {
             } label: {
                 Image(systemName: "forward.fill")
                     .font(.system(size: 28))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                     .frame(width: 56, height: 56)
                     .contentShape(Rectangle())
             }
@@ -531,13 +535,13 @@ struct PlayerView: View {
         HStack(spacing: 10) {
             Image(systemName: "speaker.fill")
                 .font(.system(size: 11))
-                .foregroundStyle(.white.opacity(0.5))
+                .foregroundStyle(.secondary)
             VolumeSlider()
                 .frame(maxWidth: .infinity)
                 .frame(height: 24)
             Image(systemName: "speaker.wave.3.fill")
                 .font(.system(size: 11))
-                .foregroundStyle(.white.opacity(0.5))
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -571,7 +575,7 @@ struct PlayerView: View {
                 .frame(width: 40, height: 40)
                 .background {
                     if highlighted && enabled {
-                        Circle().fill(Color.white)
+                        Circle().fill(Color.primary)
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -582,8 +586,8 @@ struct PlayerView: View {
     }
 
     private func iconColor(enabled: Bool, highlighted: Bool) -> Color {
-        guard enabled else { return Color.white.opacity(0.25) }
-        return highlighted ? Color.black : Color.white.opacity(0.8)
+        guard enabled else { return Color.primary.opacity(0.25) }
+        return highlighted ? Color(uiColor: .systemBackground) : Color.primary.opacity(0.8)
     }
 
     private func timeString(_ seconds: Double) -> String {
@@ -639,13 +643,13 @@ struct VolumeSlider: View {
             let knobSize: CGFloat = 12
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(Color.white.opacity(0.28))
+                    .fill(Color.primary.opacity(0.25))
                     .frame(height: 5)
                 Capsule()
-                    .fill(Color.white.opacity(0.9))
+                    .fill(Color.primary.opacity(0.85))
                     .frame(width: width * CGFloat(controller.volume), height: 5)
                 Circle()
-                    .fill(Color.white)
+                    .fill(Color.primary)
                     .frame(width: knobSize, height: knobSize)
                     .offset(x: min(max(width * CGFloat(controller.volume) - knobSize / 2, 0), width - knobSize))
             }
@@ -802,7 +806,7 @@ struct TrackCover: View {
             )
             Image(systemName: "music.note")
                 .font(.system(size: max(16, size * 0.28), weight: .light))
-                .foregroundStyle(.white.opacity(0.9))
+                .foregroundStyle(Color.primary.opacity(0.9))
         }
     }
 }
@@ -822,22 +826,22 @@ struct LyricsPanel: View {
             switch lyrics.status {
             case .idle, .loading:
                 VStack(spacing: 10) {
-                    ProgressView().tint(.white)
+                    ProgressView().tint(.primary)
                     Text("正在加载歌词")
                         .font(.system(size: 13))
-                        .foregroundStyle(.white.opacity(0.7))
+                        .foregroundStyle(.secondary)
                 }
             case .unavailable(let message):
                 VStack(spacing: 8) {
                     Image(systemName: "text.quote")
                         .font(.system(size: 24))
-                        .foregroundStyle(.white.opacity(0.5))
+                        .foregroundStyle(.secondary)
                     Text(message)
                         .font(.system(size: 14))
-                        .foregroundStyle(.white.opacity(0.7))
+                        .foregroundStyle(.secondary)
                     Text("轻点右上角图片按钮返回封面")
                         .font(.system(size: 12))
-                        .foregroundStyle(.white.opacity(0.45))
+                        .foregroundStyle(.tertiary)
                 }
             case .loaded:
                 lyricsScroll
@@ -906,14 +910,14 @@ struct LyricsPanel: View {
         VStack(alignment: .leading, spacing: 3) {
             Text(line.text.isEmpty ? "♪" : line.text)
                 .font(.system(size: isActive ? 22 : 17, weight: isActive ? .bold : .medium))
-                .foregroundStyle(isActive ? Color.white : Color.white.opacity(0.42))
+                .foregroundStyle(isActive ? Color.primary : Color.primary.opacity(0.42))
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .animation(.easeInOut(duration: 0.2), value: isActive)
             if showTranslation, let translation = line.translation, !translation.isEmpty {
                 Text(translation)
                     .font(.system(size: isActive ? 15 : 13))
-                    .foregroundStyle(isActive ? Color.white.opacity(0.72) : Color.white.opacity(0.32))
+                    .foregroundStyle(isActive ? Color.primary.opacity(0.72) : Color.primary.opacity(0.32))
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
