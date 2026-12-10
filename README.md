@@ -8,7 +8,8 @@
 
 原生界面 · Apple Music 风格 · 多平台聚合搜索 · 无 Electron / 无 React Native
 
-[![Version](https://img.shields.io/badge/Version-1.0.0-red)](#)
+[![Version](https://img.shields.io/badge/Version-1.0.0-red)](https://github.com/OwenYyds/SONORA/releases)
+[![Release](https://img.shields.io/github/v/release/OwenYyds/SONORA?label=Release)](https://github.com/OwenYyds/SONORA/releases)
 [![Platform](https://img.shields.io/badge/Platform-iOS%2027%2B-black?logo=apple)](https://developer.apple.com/ios/)
 [![Swift](https://img.shields.io/badge/Swift-5-orange?logo=swift)](https://swift.org)
 [![UI](https://img.shields.io/badge/UI-SwiftUI-blue)](https://developer.apple.com/xcode/swiftui/)
@@ -182,9 +183,13 @@ xcodebuild -project SONORA.xcodeproj -scheme SONORA \
   -derivedDataPath build build
 ```
 
-### 方式三：AltStore / Sideloadly
+### 方式三：下载 Release 里的未签名 IPA（最快）
 
-用 Xcode 构建出 `.ipa` 后，通过 AltStore、Sideloadly 等工具用个人证书签名安装。
+到 [Releases](https://github.com/OwenYyds/SONORA/releases/latest) 下载 `SONORA-x.y.z-unsigned.ipa`，再用 **AltStore / Sideloadly** 等工具用个人 Apple ID 签名安装。
+
+- 未签名 IPA 不能直接安装，必须自己签名
+- 免费 Apple ID 即可，不需要付费开发者账号
+- 免费证书 7 天过期，到期重新签名安装
 
 ---
 
