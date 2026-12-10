@@ -552,7 +552,7 @@ final class PlaybackCoordinator: ObservableObject {
 
                     queue[currentIndex] = candidate
                     player.play(track: candidate, url: url, quality: quality)
-                    DebugLog.write("[FALLBACK] \(original.platform.rawValue) -> \(candidate.platform.rawValue) \(candidate.name)")
+                    DebugLog.write("[FALLBACK] \(original.platform.rawValue) \(original.name)/\(original.singer) -> \(candidate.platform.rawValue) \(candidate.name)/\(candidate.singer)")
                     showTransient("已切换到 \(candidate.platform.title) 播放", duration: 2)
                     return true
                 }
@@ -566,29 +566,50 @@ final class PlaybackCoordinator: ObservableObject {
         AudioQuality(rawValue: UserDefaults.standard.string(forKey: "lx.preferredQuality") ?? "") ?? .k128
     }
 
+    /// 跨音源兜底时只接受「同一版本」：歌名必须一致或互相包含，且歌手要能对上，
+    /// 否则宁可播不出来，也不要把 Cover / Live 当成原版播放
     private func rankFallbackCandidates(_ tracks: [MusicTrack], original: MusicTrack) -> [MusicTrack] {
         let targetName = normalizedSearchText(original.name)
         let targetSinger = normalizedSearchText(original.singer)
         guard !targetName.isEmpty else { return [] }
+
         return tracks.compactMap { candidate -> (MusicTrack, Int)? in
             let name = normalizedSearchText(candidate.name)
             guard !name.isEmpty else { return nil }
+
+            let singer = normalizedSearchText(candidate.singer)
+            var singerScore = 0
+            var singerMatched = false
+            if !targetSinger.isEmpty, !singer.isEmpty {
+                if singer == targetSinger {
+                    singerScore = 30
+                    singerMatched = true
+                } else if singer.contains(targetSinger) || targetSinger.contains(singer) {
+                    singerScore = 15
+                    singerMatched = true
+                }
+            }
+
+            // 原唱已知时，歌手对不上的一律不认，避免把别人的翻唱当成同一首
+            if !targetSinger.isEmpty {
+                guard singerMatched else { return nil }
+            }
+
             var score = 0
             if name == targetName {
                 score += 100
             } else if name.contains(targetName) || targetName.contains(name) {
-                score += 50
+                score += 40
             } else {
                 return nil
             }
-            let singer = normalizedSearchText(candidate.singer)
-            if !targetSinger.isEmpty, !singer.isEmpty {
-                if singer == targetSinger { score += 30 }
-                else if singer.contains(targetSinger) || targetSinger.contains(singer) { score += 15 }
-            }
+
+            score += singerScore
+
             let delta = abs(candidate.duration - original.duration)
             if delta > 0, delta <= 5 { score += 10 }
             else if delta > 60 { score -= 10 }
+
             return (candidate, score)
         }
         .sorted { $0.1 > $1.1 }
