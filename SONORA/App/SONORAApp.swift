@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct LXMusicNativeApp: App {
+struct SONORAApp: App {
     @StateObject private var player: PlayerEngine
     @StateObject private var sources: SourceManager
     @StateObject private var downloads: DownloadManager

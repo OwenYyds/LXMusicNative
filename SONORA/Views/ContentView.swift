@@ -117,6 +117,12 @@ struct ContentView: View {
 struct SettingsView: View {
     @AppStorage("lx.preferredQuality") private var preferredQualityRaw = AudioQuality.k128.rawValue
 
+    static var appVersion: String {
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
+        return "\(short) (\(build))"
+    }
+
     private var sourceStatusText: String {
         guard let stored = sources.stored else { return "尚未导入" }
         let state = sources.isLoading ? "加载中" : (sources.info == nil ? "未加载" : "已加载")
@@ -246,7 +252,8 @@ struct SettingsView: View {
                 }
 
                 Section("关于") {
-                    LabeledContent("版本", value: "0.1.0")
+                    LabeledContent("名称", value: "SONORA")
+                    LabeledContent("版本", value: Self.appVersion)
                     Text("个人自签版，仅供自己使用。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)

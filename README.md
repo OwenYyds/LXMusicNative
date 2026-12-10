@@ -1,13 +1,14 @@
 <div align="center">
 
-<img src="docs/icon.png" width="120" alt="LX Music Native">
+<img src="docs/icon.png" width="120" alt="SONORA">
 
-# LX Music Native
+# SONORA
 
 **一个用 SwiftUI 写的原生 iOS 音乐播放器，复用 LX Music 自定义音源。**
 
 原生界面 · Apple Music 风格 · 多平台聚合搜索 · 无 Electron / 无 React Native
 
+[![Version](https://img.shields.io/badge/Version-1.0.0-red)](#)
 [![Platform](https://img.shields.io/badge/Platform-iOS%2027%2B-black?logo=apple)](https://developer.apple.com/ios/)
 [![Swift](https://img.shields.io/badge/Swift-5-orange?logo=swift)](https://swift.org)
 [![UI](https://img.shields.io/badge/UI-SwiftUI-blue)](https://developer.apple.com/xcode/swiftui/)
@@ -38,7 +39,7 @@
 
 ## 简介
 
-**LX Music Native** 是把 [LX Music](https://github.com/lyswhut/lx-music-desktop) 的「自定义音源」能力搬到原生 iOS 上的一次尝试：
+**SONORA** 是把 [LX Music](https://github.com/lyswhut/lx-music-desktop) 的「自定义音源」能力搬到原生 iOS 上的一次尝试：
 
 - 用 **JavaScriptCore** 运行 LX 的 `.js` 音源脚本，内置官方 `user-api-preload.js` 与原生桥（网络、MD5、AES、RSA、定时器）
 - 用 **AVPlayer** 做在线播放，支持后台播放、锁屏与灵动岛信息、系统音量、AirPlay
@@ -152,14 +153,14 @@ App **不内置任何音源、Key 或音源链接**，音源由使用者自行�
 ### 方式一：Xcode 直装（推荐）
 
 ```bash
-git clone https://github.com/OwenYyds/LXMusicNative.git
-cd LXMusicNative
-open LXMusicNative.xcodeproj
+git clone https://github.com/OwenYyds/SONORA.git
+cd SONORA
+open SONORA.xcodeproj
 ```
 
-1. 选中 target `LXMusicNative` → **Signing & Capabilities**
+1. 选中 target `SONORA` → **Signing & Capabilities**
 2. 勾选 `Automatically manage signing`，Team 选择自己的 Apple ID
-3. 修改 `Bundle Identifier` 为任意唯一值（例如 `com.yourname.LXMusicNative`）
+3. 修改 `Bundle Identifier` 为任意唯一值（例如 `com.yourname.SONORA`）
 4. 连接 iPhone，选择真机后 `Run`
 
 > 免费 Apple ID 签名的 App **7 天过期**，到期需重新安装；付费开发者账号为 1 年。
@@ -168,12 +169,12 @@ open LXMusicNative.xcodeproj
 
 ```bash
 # 模拟器
-xcodebuild -project LXMusicNative.xcodeproj -scheme LXMusicNative \
+xcodebuild -project SONORA.xcodeproj -scheme SONORA \
   -configuration Debug -destination 'generic/platform=iOS Simulator' \
   -derivedDataPath build build CODE_SIGNING_ALLOWED=NO
 
 # 真机（先配置好签名）
-xcodebuild -project LXMusicNative.xcodeproj -scheme LXMusicNative \
+xcodebuild -project SONORA.xcodeproj -scheme SONORA \
   -configuration Release -destination 'generic/platform=iOS' \
   -derivedDataPath build build
 ```
@@ -198,11 +199,11 @@ xcodebuild -project LXMusicNative.xcodeproj -scheme LXMusicNative \
 ## 项目结构
 
 ```
-LXMusicNative/
-├── LXMusicNative.xcodeproj
-├── LXMusicNative/
+SONORA/
+├── SONORA.xcodeproj
+├── SONORA/
 │   ├── App/
-│   │   └── LXMusicNativeApp.swift      # 入口、环境对象注入、启动时检查音源更新
+│   │   └── SONORAApp.swift             # 入口、环境对象注入、启动时检查音源更新
 │   ├── Models/
 │   │   └── Models.swift                # 数据模型、歌单存储、下载管理、LX 同步、各类缓存
 │   ├── Source/
@@ -224,6 +225,7 @@ LXMusicNative/
 │   │   ├── Info.plist
 │   │   └── LXUserAPI.js                # 官方 user-api-preload.js
 │   └── Assets.xcassets
+├── LICENSE                             # Apache-2.0
 ├── docs/
 │   ├── FEASIBILITY.md                  # 为什么不上架、方案对比
 │   ├── UI-PLAN.md                      # UI 对齐 Apple Music 的分阶段记录
@@ -303,6 +305,14 @@ App 会按 `酷狗 → 酷我 → QQ → 网易云 → 咪咕` 顺序自动降�
 
 音源机制依赖用户自行提供的第三方脚本，涉及平台版权与分发合规问题，详见 [`docs/FEASIBILITY.md`](docs/FEASIBILITY.md)。
 </details>
+
+---
+
+## 许可证
+
+代码以 [Apache License 2.0](LICENSE) 发布。
+
+> 注意：许可证只覆盖本项目自身的代码，不覆盖任何第三方音源脚本、音乐内容或 LX Music 上游项目。
 
 ---
 

@@ -843,7 +843,7 @@ private final class LXSyncClient {
             throw LXSyncError.message("无法生成 RSA 密钥")
         }
         let key = SyncCrypto.aesKey(password: password)
-        let message = "lx-music auth::\n\(pair.publicKeyBase64)\nLX Music iOS\nlx_music_mobile"
+        let message = "lx-music auth::\n\(pair.publicKeyBase64)\nSONORA iOS\nlx_music_mobile"
         guard let encrypted = SyncCrypto.aesECB(Data(message.utf8), key: key),
               let response = try? await http(path: "/ah", method: "POST", headers: ["m": encrypted.base64EncodedString()]),
               let responseData = Data(base64Encoded: response) else {

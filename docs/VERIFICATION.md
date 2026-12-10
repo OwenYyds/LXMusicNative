@@ -129,7 +129,7 @@ GET http://songsearch.kugou.com/song_search_v2?platform=AndroidFilter&keyword=�
 
 ## 6. iOS 实现验证
 
-已完成的最小工程：`LXMusicNative`
+已完成的最小工程：`SONORA`
 
 - SwiftUI（iOS 27）
 - `LXSourceRuntime`：JavaScriptCore + 官方 preload + 原生加密/网络桥
@@ -288,7 +288,7 @@ GET http://songsearch.kugou.com/song_search_v2?platform=AndroidFilter&keyword=�
 
 ## 8. 复现
 
-1. Xcode 27+ 打开 `LXMusicNative.xcodeproj`
+1. Xcode 27+ 打开 `SONORA.xcodeproj`
 2. 选择 iOS 27 模拟器/真机运行
 3. 「音源」页导入你的 LX 音源（文件或链接）
 4. 「搜索」页选 KW 或 KG，搜索“周杰伦”
