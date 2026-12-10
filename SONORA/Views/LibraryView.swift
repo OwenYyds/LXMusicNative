@@ -104,6 +104,7 @@ enum LibraryPage: Hashable {
 struct LibraryView: View {
     @EnvironmentObject private var playlists: PlaylistStore
     @EnvironmentObject private var downloads: DownloadManager
+    @EnvironmentObject private var coordinator: PlaybackCoordinator
     @State private var snapshot = LibrarySnapshot(songs: [])
     @State private var path: [LibraryPage] = []
 
@@ -256,6 +257,15 @@ struct LibrarySongsView: View {
         .navigationTitle("歌曲")
         .navigationBarTitleDisplayMode(.large)
         .searchable(text: $query, prompt: "搜索歌曲、歌手、专辑")
+        .task {
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["LX_AUTO_LIBRARY_PLAY"] == "1",
+               let first = snapshot.songs.first {
+                try? await Task.sleep(nanoseconds: 600_000_000)
+                await coordinator.play(track: first.track, queue: snapshot.songs.map(\.track))
+            }
+            #endif
+        }
     }
 }
 
@@ -267,6 +277,8 @@ struct LibrarySongRow: View {
     @EnvironmentObject private var player: PlayerEngine
     @EnvironmentObject private var downloads: DownloadManager
 
+    private var isCurrent: Bool { player.current?.id == item.track.id }
+
     var body: some View {
         HStack(spacing: 12) {
             TrackCover(track: displayTrack, size: AM.rowCoverSize, cornerRadius: AM.coverCorner)
@@ -274,6 +286,7 @@ struct LibrarySongRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.track.name)
                     .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(isCurrent ? AM.accent : Color.primary)
                     .lineLimit(1)
                 Text(subtitle)
                     .font(.system(size: 13))
@@ -282,6 +295,10 @@ struct LibrarySongRow: View {
             }
 
             Spacer(minLength: 8)
+
+            if isCurrent {
+                NowPlayingBars(isPlaying: player.isPlaying)
+            }
 
             if item.isDownloaded {
                 Image(systemName: "arrow.down.circle.fill")

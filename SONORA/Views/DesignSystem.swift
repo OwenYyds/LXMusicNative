@@ -55,3 +55,40 @@ struct AMHairline: View {
             .frame(height: 0.5)
     }
 }
+
+// MARK: - 正在播放指示器
+
+/// Apple Music 风格的「正在播放」动画指示器：三根跳动的竖条
+struct NowPlayingBars: View {
+    var isPlaying: Bool
+    var tint: Color = AM.accent
+    var size: CGFloat = 15
+
+    private let phases: [Double] = [0.0, 0.6, 1.2]
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: isPlaying ? 0.09 : 3600, paused: !isPlaying)) { context in
+            let time = context.date.timeIntervalSinceReferenceDate
+            HStack(alignment: .bottom, spacing: size * 0.14) {
+                ForEach(Array(phases.enumerated()), id: \.offset) { index, phase in
+                    Capsule()
+                        .fill(tint)
+                        .frame(width: size * 0.22, height: height(index: index, time: time))
+                }
+            }
+            .frame(width: size, height: size, alignment: .bottom)
+        }
+        .accessibilityLabel(isPlaying ? "正在播放" : "已暂停")
+    }
+
+    private func height(index: Int, time: Double) -> CGFloat {
+        guard isPlaying else {
+            // 暂停时保持一个静态的短条形态
+            let base: [CGFloat] = [0.45, 0.7, 0.55]
+            return size * base[index]
+        }
+        let value = sin(time * (3.2 + Double(index) * 0.7) + phases[index])
+        let normalized = (value + 1) / 2      // 0...1
+        return size * (0.3 + 0.7 * CGFloat(normalized))
+    }
+}

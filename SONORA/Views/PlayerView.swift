@@ -347,7 +347,7 @@ struct PlayerView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(track.name)
                     .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(index == coordinator.currentIndex ? AM.accent : Color.white)
                     .lineLimit(1)
                 Text(track.singer)
                     .font(.system(size: 15))
@@ -355,9 +355,13 @@ struct PlayerView: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
-            Image(systemName: "line.3.horizontal")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.4))
+            if index == coordinator.currentIndex {
+                NowPlayingBars(isPlaying: player.isPlaying)
+            } else {
+                Image(systemName: "line.3.horizontal")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.4))
+            }
         }
         .padding(.vertical, 6)
         .contentShape(Rectangle())

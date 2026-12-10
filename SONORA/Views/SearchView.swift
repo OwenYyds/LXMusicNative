@@ -339,10 +339,8 @@ struct SearchView: View {
 
             if playingID == track.id {
                 ProgressView().controlSize(.small)
-            } else if player.current?.id == track.id && player.isPlaying {
-                Image(systemName: "waveform")
-                    .font(.system(size: 15))
-                    .foregroundStyle(AM.accent)
+            } else if player.current?.id == track.id {
+                NowPlayingBars(isPlaying: player.isPlaying)
             }
 
             Menu {
@@ -610,10 +608,8 @@ struct SearchPlaylistView: View {
 
             if downloadingID == track.id {
                 ProgressView().controlSize(.small)
-            } else if player.current?.id == track.id && player.isPlaying {
-                Image(systemName: "waveform")
-                    .font(.system(size: 15))
-                    .foregroundStyle(AM.accent)
+            } else if player.current?.id == track.id {
+                NowPlayingBars(isPlaying: player.isPlaying)
             }
 
             Menu {

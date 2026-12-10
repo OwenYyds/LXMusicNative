@@ -375,11 +375,13 @@ struct DownloadsView: View {
     }
 
     private func row(_ record: DownloadRecord) -> some View {
-        HStack(spacing: 12) {
+        let isCurrent = player.current?.id == record.id
+        return HStack(spacing: 12) {
             TrackCover(track: track(for: record), size: AM.rowCoverSize, cornerRadius: AM.coverCorner)
             VStack(alignment: .leading, spacing: 2) {
                 Text(record.name)
                     .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(isCurrent ? AM.accent : Color.primary)
                     .lineLimit(1)
                 Text("\(record.singer) · \(record.quality)")
                     .font(.system(size: 13))
@@ -387,6 +389,9 @@ struct DownloadsView: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
+            if isCurrent {
+                NowPlayingBars(isPlaying: player.isPlaying)
+            }
             Image(systemName: "arrow.down.circle.fill")
                 .font(.system(size: 15))
                 .foregroundStyle(AM.accent)
