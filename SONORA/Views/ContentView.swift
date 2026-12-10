@@ -6,45 +6,36 @@ struct ContentView: View {
     @EnvironmentObject private var downloads: DownloadManager
     @EnvironmentObject private var coordinator: PlaybackCoordinator
     @EnvironmentObject private var playlists: PlaylistStore
-    @State private var showPlayer = false
-    @State private var selectedTab = 0
+    @StateObject private var model = BottomChromeModel()
     @Namespace private var playerNamespace
 
     var body: some View {
-        ZStack {
-            TabView(selection: $selectedTab) {
-                SearchView()
-                    .withMiniPlayer(player: player, showPlayer: $showPlayer, namespace: playerNamespace)
-                    .tabItem { Label("搜索", systemImage: "magnifyingglass") }
-                    .tag(0)
-                LibraryView()
-                    .withMiniPlayer(player: player, showPlayer: $showPlayer, namespace: playerNamespace)
-                    .tabItem { Label("媒体库", systemImage: "square.stack") }
-                    .tag(1)
-                SettingsView()
-                    .withMiniPlayer(player: player, showPlayer: $showPlayer, namespace: playerNamespace)
-                    .tabItem { Label("设置", systemImage: "gearshape") }
-                    .tag(2)
+        ZStack(alignment: .bottom) {
+            ForEach(AppTab.allCases) { tab in
+                tabRoot(tab)
+                    .opacity(model.selectedTab == tab ? 1 : 0)
+                    .allowsHitTesting(model.selectedTab == tab)
+                    .zIndex(model.selectedTab == tab ? 1 : 0)
             }
-            // iOS 27 原生 Liquid Glass 底部栏：选中项使用系统蓝
-            .tint(Color(uiColor: .systemBlue))
-            // 向下滚动自动收起为图标条，向上滚动或回到顶部时重新展开
-            .tabBarMinimizeBehavior(.onScrollDown)
 
+            BottomChrome(model: model, namespace: playerNamespace)
+                .zIndex(5)
+        }
+        .overlay {
+            // 播放页放在 overlay 里，避免它 ignoresSafeArea 的背景撑大布局、把底部系统挤到屏幕外
             if player.current != nil {
-                PlayerView(namespace: playerNamespace, isPresented: $showPlayer)
-                    .opacity(showPlayer ? 1 : 0)
-                    .allowsHitTesting(showPlayer)
-                    .zIndex(10)
-                    .animation(.spring(response: 0.42, dampingFraction: 0.86), value: showPlayer)
+                PlayerView(namespace: playerNamespace, isPresented: $model.showPlayer)
+                    .opacity(model.showPlayer ? 1 : 0)
+                    .allowsHitTesting(model.showPlayer)
+                    .animation(.spring(response: 0.42, dampingFraction: 0.86), value: model.showPlayer)
             }
         }
         .task {
             #if DEBUG
             if let tab = ProcessInfo.processInfo.environment["LX_AUTO_TAB"] {
-                if tab == "library" || tab == "playlists" || tab == "downloads" { selectedTab = 1 }
-                if tab == "settings" || tab == "sources" { selectedTab = 2 }
-                if tab == "search" { selectedTab = 0 }
+                if tab == "library" || tab == "playlists" || tab == "downloads" { model.selectedTab = .library }
+                if tab == "settings" || tab == "sources" { model.selectedTab = .settings }
+                if tab == "search" { model.selectedTab = .search }
             }
             if ProcessInfo.processInfo.environment["LX_AUTO_TIP_CONFIRM"] == "1" {
                 try? await Task.sleep(nanoseconds: 800_000_000)
@@ -108,17 +99,21 @@ struct ContentView: View {
         .onChange(of: player.current?.id) { _, _ in
             #if DEBUG
             if ProcessInfo.processInfo.environment["LX_AUTO_OPEN_PLAYER"] == "1", player.current != nil {
-                showPlayer = true
+                model.showPlayer = true
             }
             #endif
         }
         .task {
             #if DEBUG
+            if ProcessInfo.processInfo.environment["LX_AUTO_COLLAPSE"] == "1" {
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                model.isCollapsed = true
+            }
             if ProcessInfo.processInfo.environment["LX_AUTO_OPEN_PLAYER"] == "1" {
                 // 已经处于播放状态时也打开播放页（用于验证转场动画）
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
-                if player.current != nil, !showPlayer {
-                    showPlayer = true
+                if player.current != nil, !model.showPlayer {
+                    model.showPlayer = true
                 }
             }
             #endif
@@ -148,29 +143,26 @@ struct ContentView: View {
 }
 
 
-/// 把迷你播放器作为 Tab 内容的安全区插入，紧贴原生 Tab Bar 上方
-private struct MiniPlayerInset: ViewModifier {
-    @ObservedObject var player: PlayerEngine
-    @Binding var showPlayer: Bool
-    var namespace: Namespace.ID
-
-    func body(content: Content) -> some View {
-        content.safeAreaInset(edge: .bottom, spacing: 8) {
-            if let track = player.current {
-                MiniPlayerBar(track: track, namespace: namespace, showPlayer: $showPlayer)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+/// 三个 Tab 的内容：常驻保留滚动位置，底部预留自绘底部系统的高度
+extension ContentView {
+    @ViewBuilder
+    func tabRoot(_ tab: AppTab) -> some View {
+        Group {
+            switch tab {
+            case .search:
+                SearchView()
+            case .library:
+                LibraryView()
+            case .settings:
+                SettingsView()
             }
         }
-        .animation(.spring(response: 0.35, dampingFraction: 0.9), value: player.current?.id)
+        .environmentObject(model)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            Color.clear.frame(height: model.chromeHeight - 8)
+        }
     }
 }
-
-extension View {
-    func withMiniPlayer(player: PlayerEngine, showPlayer: Binding<Bool>, namespace: Namespace.ID) -> some View {
-        modifier(MiniPlayerInset(player: player, showPlayer: showPlayer, namespace: namespace))
-    }
-}
-
 
 struct SettingsView: View {
     @AppStorage("lx.preferredQuality") private var preferredQualityRaw = AudioQuality.k128.rawValue
@@ -192,6 +184,7 @@ struct SettingsView: View {
     @StateObject private var sync = LXSyncManager()
     @AppStorage("lx.sourceAutoUpdate") private var sourceAutoUpdate = false
     @AppStorage("lx.showLyricTranslation") private var showLyricTranslation = true
+    @EnvironmentObject private var chrome: BottomChromeModel
 
 
     var body: some View {
@@ -338,6 +331,7 @@ struct SettingsView: View {
                 }
             }
             .contentMargins(.bottom, 120, for: .scrollContent)
+            .trackBottomChrome(chrome)
             .navigationTitle("设置")
             .task {
                 #if DEBUG

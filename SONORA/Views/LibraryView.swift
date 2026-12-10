@@ -161,6 +161,7 @@ struct LibraryView: View {
     @EnvironmentObject private var playlists: PlaylistStore
     @EnvironmentObject private var downloads: DownloadManager
     @EnvironmentObject private var coordinator: PlaybackCoordinator
+    @EnvironmentObject private var chrome: BottomChromeModel
     @State private var path: [LibraryPage] = []
 
     /// 直接由歌单与下载派生，避免 push 时 snapshot 还没构建好导致列表为空
@@ -170,6 +171,7 @@ struct LibraryView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
+            ScrollViewReader { proxy in
             List {
                 Section {
                     NavigationLink(value: LibraryPage.playlists) {
@@ -179,6 +181,7 @@ struct LibraryView: View {
                             title: "播放列表"
                         )
                     }
+                    .id("top")
                     NavigationLink(value: LibraryPage.artists) {
                         LibraryCategoryRow(
                             icon: "music.mic",
@@ -217,6 +220,10 @@ struct LibraryView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .trackBottomChrome(chrome)
+            .onChange(of: chrome.scrollTopToken) { _, _ in
+                withAnimation(.easeInOut(duration: 0.3)) { proxy.scrollTo("top", anchor: .top) }
+            }
             .navigationTitle("媒体库")
             .navigationDestination(for: LibraryPage.self) { page in
                 switch page {
@@ -248,9 +255,9 @@ struct LibraryView: View {
                 }
                 #endif
             }
+            }
         }
     }
-
 }
 
 struct LibraryCategoryRow: View {

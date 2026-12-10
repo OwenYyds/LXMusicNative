@@ -3,6 +3,7 @@ import SwiftUI
 struct SearchView: View {
     @EnvironmentObject private var player: PlayerEngine
     @EnvironmentObject private var sources: SourceManager
+    @EnvironmentObject private var chrome: BottomChromeModel
     @EnvironmentObject private var downloads: DownloadManager
     @EnvironmentObject private var coordinator: PlaybackCoordinator
     @EnvironmentObject private var playlists: PlaylistStore
@@ -181,8 +182,17 @@ struct SearchView: View {
         }
     }
 
+    private var topAnchorID: String? {
+        switch scope {
+        case .songs: return results.first?.id
+        case .playlists: return playlistResults.first?.id
+        case .artists: return artistResults.first?.id
+        }
+    }
+
     @ViewBuilder
     private var resultList: some View {
+        ScrollViewReader { proxy in
         List {
             Section {
                 switch scope {
@@ -218,13 +228,31 @@ struct SearchView: View {
             }
         }
         .listStyle(.plain)
+        .trackBottomChrome(chrome)
         .contentMargins(.bottom, player.current == nil ? 0 : 96, for: .scrollContent)
+        .onChange(of: chrome.scrollTopToken) { _, _ in
+            guard let anchor = topAnchorID else { return }
+            withAnimation(.easeInOut(duration: 0.3)) { proxy.scrollTo(anchor, anchor: .top) }
+        }
+        .task {
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["LX_AUTO_SCROLL_DOWN"] == "1" {
+                try? await Task.sleep(nanoseconds: 6_000_000_000)
+                if results.count > 5 {
+                    withAnimation(.easeInOut(duration: 0.6)) {
+                        proxy.scrollTo(results[5].id, anchor: .top)
+                    }
+                }
+            }
+            #endif
+        }
         .overlay {
             if isSearching {
                 ProgressView("正在搜索")
                     .padding(20)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
             }
+        }
         }
     }
 

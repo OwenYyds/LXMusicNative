@@ -23,6 +23,7 @@
 		AA0000000000000000000213 /* DesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000115 /* DesignSystem.swift */; };
 		AA0000000000000000000214 /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000116 /* LibraryView.swift */; };
 		AA0000000000000000000215 /* Tips.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000117 /* Tips.swift */; };
+		AA0000000000000000000216 /* BottomChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000118 /* BottomChrome.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -44,6 +45,7 @@
 		AA0000000000000000000115 /* DesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignSystem.swift; sourceTree = "<group>"; };
 		AA0000000000000000000116 /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
 		AA0000000000000000000117 /* Tips.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tips.swift; sourceTree = "<group>"; };
+		AA0000000000000000000118 /* BottomChrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BottomChrome.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -133,6 +135,7 @@
 				AA0000000000000000000115 /* DesignSystem.swift */,
 				AA0000000000000000000116 /* LibraryView.swift */,
 				AA0000000000000000000117 /* Tips.swift */,
+				AA0000000000000000000118 /* BottomChrome.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -230,6 +233,7 @@
 				AA0000000000000000000213 /* DesignSystem.swift in Sources */,
 				AA0000000000000000000214 /* LibraryView.swift in Sources */,
 				AA0000000000000000000215 /* Tips.swift in Sources */,
+				AA0000000000000000000216 /* BottomChrome.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
