@@ -143,6 +143,7 @@ struct SettingsView: View {
     @EnvironmentObject private var playlists: PlaylistStore
     @StateObject private var sync = LXSyncManager()
     @AppStorage("lx.sourceAutoUpdate") private var sourceAutoUpdate = false
+    @AppStorage("lx.showLyricTranslation") private var showLyricTranslation = true
 
 
     var body: some View {
@@ -189,6 +190,14 @@ struct SettingsView: View {
                     Text("播放")
                 } footer: {
                     Text("播放时优先使用所选音质；如果当前歌曲没有这个音质，会自动改用这首歌能获取到的最高音质。")
+                }
+
+                Section {
+                    Toggle("显示歌词翻译", isOn: $showLyricTranslation)
+                } header: {
+                    Text("歌词")
+                } footer: {
+                    Text("关闭后只显示歌曲原本语言的歌词，不再显示翻译。")
                 }
 
                 Section {

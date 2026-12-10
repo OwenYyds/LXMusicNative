@@ -86,10 +86,11 @@ struct PlayerView: View {
                 Group {
                     if showQueue {
                         queueSection
-                            .frame(height: 452)
+                            .frame(height: Self.middleAreaHeight)
                             .padding(.horizontal, 16)
                     } else {
                         contentArea
+                            .frame(height: Self.middleAreaHeight)
                             .padding(.horizontal, 16)
                     }
                 }
@@ -367,6 +368,9 @@ struct PlayerView: View {
 
     // MARK: - 封面 / 歌词
 
+    /// 歌词 / 封面 / 待播清单三种状态共用同一高度，切换时下方进度条不位移
+    static let middleAreaHeight: CGFloat = 420
+
     private var contentArea: some View {
         Group {
             if showLyrics {
@@ -388,7 +392,6 @@ struct PlayerView: View {
                 .shadow(color: .black.opacity(0.45), radius: 26, y: 16)
             }
         }
-        .frame(height: 320)
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
         .onTapGesture {
@@ -688,6 +691,7 @@ struct LyricsPanel: View {
     let onSeek: (Double) -> Void
 
     @EnvironmentObject private var sources: SourceManager
+    @AppStorage("lx.showLyricTranslation") private var showTranslation = true
     @State private var isUserScrolling = false
 
     var body: some View {
@@ -783,7 +787,7 @@ struct LyricsPanel: View {
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .animation(.easeInOut(duration: 0.2), value: isActive)
-            if let translation = line.translation, !translation.isEmpty {
+            if showTranslation, let translation = line.translation, !translation.isEmpty {
                 Text(translation)
                     .font(.system(size: isActive ? 15 : 13))
                     .foregroundStyle(isActive ? Color.white.opacity(0.72) : Color.white.opacity(0.32))
