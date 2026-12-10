@@ -300,7 +300,7 @@ GET http://songsearch.kugou.com/song_search_v2?platform=AndroidFilter&keyword=�
 SIMCTL_CHILD_LX_AUTO_SEARCH='周杰伦' \
 SIMCTL_CHILD_LX_AUTO_PLAY=1 \
 SIMCTL_CHILD_LX_AUTO_PLATFORM=kw \
-xcrun simctl launch --terminate-running-process booted com.owen.LXMusicNative
+xcrun simctl launch --terminate-running-process booted com.owen.SONORA
 ```
 
 ---
