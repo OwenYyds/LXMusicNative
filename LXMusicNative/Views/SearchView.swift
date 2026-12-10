@@ -242,28 +242,34 @@ struct SearchView: View {
                     if let image = phase.image {
                         image.resizable().scaledToFill()
                     } else {
-                        RoundedRectangle(cornerRadius: 8)
+                        RoundedRectangle(cornerRadius: AM.coverCorner, style: .continuous)
                             .fill(Color.secondary.opacity(0.12))
                             .overlay(Image(systemName: "music.note.list").foregroundStyle(.secondary))
                     }
                 }
-                .frame(width: 56, height: 56)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(playlist.name).lineLimit(1)
-                    Text(playlist.author)
-                        .font(.caption)
+                .frame(width: AM.rowCoverSize, height: AM.rowCoverSize)
+                .clipShape(RoundedRectangle(cornerRadius: AM.coverCorner, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(playlist.name)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Text("\(playlist.author) · \(playlist.trackCount) 首 · \(playlist.platform.title)")
+                        .font(.system(size: 13))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                    Text("\(playlist.trackCount) 首 · \(playlist.platform.title)")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
                 }
-                Spacer()
+                Spacer(minLength: 8)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .listRowSeparator(.hidden)
+        .overlay(alignment: .bottom) {
+            AMHairline()
+                .padding(.leading, AM.rowCoverSize + 12)
+        }
     }
 
     @ViewBuilder
@@ -282,50 +288,108 @@ struct SearchView: View {
                             .overlay(Image(systemName: "person.fill").foregroundStyle(.secondary))
                     }
                 }
-                .frame(width: 52, height: 52)
+                .frame(width: AM.rowCoverSize, height: AM.rowCoverSize)
                 .clipShape(Circle())
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(artist.name).lineLimit(1)
-                    Text(artist.songCount > 0 ? "\(artist.songCount) 首 · \(artist.platform.title)" : artist.platform.title)
-                        .font(.caption)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(artist.name)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Text(artist.songCount > 0 ? "\(artist.platform.title) · \(artist.songCount) 首" : artist.platform.title)
+                        .font(.system(size: 13))
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
-                Spacer()
+                Spacer(minLength: 8)
                 Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.tertiary)
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .listRowSeparator(.hidden)
+        .overlay(alignment: .bottom) {
+            AMHairline()
+                .padding(.leading, AM.rowCoverSize + 12)
+        }
     }
 
     @ViewBuilder
     private func trackRow(_ track: MusicTrack) -> some View {
         HStack(spacing: 12) {
-            TrackCover(track: track, size: 52, cornerRadius: 8)
-            VStack(alignment: .leading, spacing: 4) {
+            TrackCover(track: track, size: AM.rowCoverSize, cornerRadius: AM.coverCorner)
+
+            VStack(alignment: .leading, spacing: 2) {
                 Text(track.name)
-                    .font(.body)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
-                Text(track.subtitle)
-                    .font(.caption)
+                Text(rowSubtitle(for: track))
+                    .font(.system(size: 13))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                HStack(spacing: 6) {
-                    Text(track.platform.title)
-                    Text(track.interval)
-                    Text(effectiveQuality(for: track).rawValue)
+            }
+
+            Spacer(minLength: 8)
+
+            if playingID == track.id {
+                ProgressView().controlSize(.small)
+            } else if player.current?.id == track.id && player.isPlaying {
+                Image(systemName: "waveform")
+                    .font(.system(size: 15))
+                    .foregroundStyle(AM.accent)
+            }
+
+            Menu {
+                Button {
+                    if player.current?.id == track.id {
+                        player.toggle()
+                    } else {
+                        Task { await play(track) }
+                    }
+                } label: {
+                    Label(
+                        player.current?.id == track.id && player.isPlaying ? "暂停" : "播放",
+                        systemImage: player.current?.id == track.id && player.isPlaying ? "pause.fill" : "play.fill"
+                    )
                 }
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
+
+                Button {
+                    Task { await downloads.download(track: track, source: sources) }
+                } label: {
+                    Label(
+                        downloads.isDownloaded(track) ? "已下载" : "下载",
+                        systemImage: downloads.isDownloaded(track) ? "checkmark.circle" : "arrow.down.circle"
+                    )
+                }
+                .disabled(downloads.isDownloading(track) || downloads.isDownloaded(track))
+
+                Button {
+                    trackForPlaylist = track
+                } label: {
+                    Label("添加到歌单", systemImage: "text.badge.plus")
+                }
+
+                Section {
+                    Text("\(track.platform.title) · \(track.interval) · \(effectiveQuality(for: track).rawValue)")
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 32, height: 36)
+                    .contentShape(Rectangle())
             }
-            Spacer()
-            HStack(spacing: 12) {
-                downloadButton(track)
-                playButton(track)
-            }
+            .buttonStyle(.plain)
         }
         .contentShape(Rectangle())
+        .listRowSeparator(.hidden)
+        .overlay(alignment: .bottom) {
+            AMHairline()
+                .padding(.leading, AM.rowCoverSize + 12)
+        }
         .onTapGesture {
             if player.current?.id == track.id {
                 player.toggle()
@@ -333,13 +397,11 @@ struct SearchView: View {
                 Task { await play(track) }
             }
         }
-        .contextMenu {
-            Button {
-                trackForPlaylist = track
-            } label: {
-                Label("添加到歌单", systemImage: "text.badge.plus")
-            }
-        }
+    }
+
+    private func rowSubtitle(for track: MusicTrack) -> String {
+        if track.albumName.isEmpty { return track.singer }
+        return "\(track.singer) · \(track.albumName)"
     }
 
     private func clearResults() {
@@ -413,54 +475,6 @@ struct SearchView: View {
             artistResults.append(contentsOf: items)
             hasMore = !items.isEmpty
         }
-    }
-
-    @ViewBuilder
-    private func downloadButton(_ track: MusicTrack) -> some View {
-        Button {
-            Task { await downloads.download(track: track, source: sources) }
-        } label: {
-            if downloads.isDownloading(track) {
-                ProgressView()
-                    .frame(width: 24, height: 24)
-            } else if downloads.isDownloaded(track) {
-                Image(systemName: "arrow.down.circle.fill")
-                    .font(.title3)
-                    .foregroundStyle(.green)
-                    .frame(width: 24, height: 24)
-            } else {
-                Image(systemName: "arrow.down.circle")
-                    .font(.title3)
-                    .frame(width: 24, height: 24)
-            }
-        }
-        .buttonStyle(.plain)
-        .disabled(downloads.isDownloading(track) || downloads.isDownloaded(track))
-    }
-
-    @ViewBuilder
-    private func playButton(_ track: MusicTrack) -> some View {
-        Button {
-            if player.current?.id == track.id {
-                player.toggle()
-            } else {
-                Task { await play(track) }
-            }
-        } label: {
-            if playingID == track.id {
-                ProgressView()
-                    .frame(width: 30, height: 30)
-            } else if player.current?.id == track.id && player.isPlaying {
-                Image(systemName: "pause.circle.fill")
-                    .font(.title2)
-                    .frame(width: 30, height: 30)
-            } else {
-                Image(systemName: "play.circle.fill")
-                    .font(.title2)
-                    .frame(width: 30, height: 30)
-            }
-        }
-        .buttonStyle(.plain)
     }
 
     private func enrichCovers(_ items: [MusicTrack], token: UUID) async {
@@ -563,51 +577,72 @@ struct SearchPlaylistView: View {
 
     private func row(_ track: MusicTrack) -> some View {
         HStack(spacing: 12) {
-            TrackCover(track: track, size: 52, cornerRadius: 8)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(track.name).lineLimit(1)
-                Text(track.subtitle)
-                    .font(.caption)
+            TrackCover(track: track, size: AM.rowCoverSize, cornerRadius: AM.coverCorner)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(track.name)
+                    .font(.system(size: 16, weight: .semibold))
+                    .lineLimit(1)
+                Text(track.albumName.isEmpty ? track.singer : "\(track.singer) · \(track.albumName)")
+                    .font(.system(size: 13))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
-            Spacer()
-            Button {
-                Task { await download(track) }
-            } label: {
-                if downloadingID == track.id {
-                    ProgressView()
-                } else {
-                    Image(systemName: isDownloaded(track) ? "checkmark.circle.fill" : "arrow.down.circle")
-                }
+            Spacer(minLength: 8)
+
+            if downloadingID == track.id {
+                ProgressView().controlSize(.small)
+            } else if player.current?.id == track.id && player.isPlaying {
+                Image(systemName: "waveform")
+                    .font(.system(size: 15))
+                    .foregroundStyle(AM.accent)
             }
-            .buttonStyle(.plain)
-            .disabled(downloadingID != nil)
-            Button {
-                if player.current?.id == track.id {
-                    player.toggle()
-                } else {
-                    Task { await coordinator.play(track: track, queue: tracks) }
+
+            Menu {
+                Button {
+                    if player.current?.id == track.id {
+                        player.toggle()
+                    } else {
+                        Task { await coordinator.play(track: track, queue: tracks) }
+                    }
+                } label: {
+                    Label(
+                        player.current?.id == track.id && player.isPlaying ? "暂停" : "播放",
+                        systemImage: player.current?.id == track.id && player.isPlaying ? "pause.fill" : "play.fill"
+                    )
+                }
+                Button {
+                    Task { await download(track) }
+                } label: {
+                    Label(isDownloaded(track) ? "已下载" : "下载", systemImage: isDownloaded(track) ? "checkmark.circle" : "arrow.down.circle")
+                }
+                .disabled(downloadingID != nil || isDownloaded(track))
+                Button {
+                    trackForPlaylist = track
+                } label: {
+                    Label("添加到歌单", systemImage: "text.badge.plus")
+                }
+                Section {
+                    Text("\(track.platform.title) · \(track.interval)")
                 }
             } label: {
-                Image(systemName: player.current?.id == track.id && player.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                    .font(.title2)
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 32, height: 36)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }
         .contentShape(Rectangle())
+        .listRowSeparator(.hidden)
+        .overlay(alignment: .bottom) {
+            AMHairline().padding(.leading, AM.rowCoverSize + 12)
+        }
         .onTapGesture {
             if player.current?.id == track.id {
                 player.toggle()
             } else {
                 Task { await coordinator.play(track: track, queue: tracks) }
-            }
-        }
-        .contextMenu {
-            Button {
-                trackForPlaylist = track
-            } label: {
-                Label("添加到歌单", systemImage: "text.badge.plus")
             }
         }
     }
