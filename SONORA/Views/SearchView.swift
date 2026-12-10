@@ -119,13 +119,11 @@ struct SearchView: View {
                 }
                 #endif
             }
-            .alert("提示", isPresented: Binding(
-                get: { errorMessage != nil },
-                set: { if !$0 { errorMessage = nil } }
-            )) {
-                Button("好", role: .cancel) {}
-            } message: {
-                Text(errorMessage ?? "")
+            .onChange(of: errorMessage) { _, value in
+                if let value, !value.isEmpty {
+                    TipCenter.shared.error(value)
+                    errorMessage = nil
+                }
             }
             .sheet(item: $trackForPlaylist) { track in
                 AddToPlaylistView(track: track)
@@ -139,13 +137,11 @@ struct SearchView: View {
                     .environmentObject(sources)
                     .environmentObject(playlists)
             }
-            .alert("下载失败", isPresented: Binding(
-                get: { downloads.errorMessage != nil },
-                set: { if !$0 { downloads.dismissError() } }
-            )) {
-                Button("好", role: .cancel) {}
-            } message: {
-                Text(downloads.errorMessage ?? "")
+            .onChange(of: downloads.errorMessage) { _, value in
+                if let value, !value.isEmpty {
+                    TipCenter.shared.error(value)
+                    downloads.dismissError()
+                }
             }
         }
     }
@@ -572,13 +568,11 @@ struct SearchPlaylistView: View {
                 AddToPlaylistView(track: track)
                     .environmentObject(playlists)
             }
-            .alert("歌单加载失败", isPresented: Binding(
-                get: { errorMessage != nil },
-                set: { if !$0 { errorMessage = nil } }
-            )) {
-                Button("好", role: .cancel) {}
-            } message: {
-                Text(errorMessage ?? "")
+            .onChange(of: errorMessage) { _, value in
+                if let value, !value.isEmpty {
+                    TipCenter.shared.error(value)
+                    errorMessage = nil
+                }
             }
     }
 

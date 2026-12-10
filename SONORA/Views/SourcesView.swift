@@ -6,7 +6,6 @@ struct SourcesView: View {
     @State private var showImporter = false
     @State private var sourceURL = ""
     @State private var localError: String?
-    @State private var showRemoveConfirm = false
 
     var body: some View {
         List {
@@ -65,7 +64,9 @@ struct SourcesView: View {
                         .disabled(sources.isLoading)
 
                         Button(role: .destructive) {
-                            showRemoveConfirm = true
+                            TipCenter.shared.confirm("移除后需要重新导入音源才能播放，确定移除？", confirmTitle: "移除") {
+                                sources.remove()
+                            }
                         } label: {
                             Label("移除音源", systemImage: "trash")
                         }
@@ -115,22 +116,23 @@ struct SourcesView: View {
                     localError = error.localizedDescription
                 }
             }
-            .confirmationDialog("移除当前音源？", isPresented: $showRemoveConfirm, titleVisibility: .visible) {
-                Button("移除", role: .destructive) { sources.remove() }
-                Button("取消", role: .cancel) {}
-            }
-            .alert("提示", isPresented: Binding(
-                get: { (sources.errorMessage ?? localError) != nil },
-                set: {
-                    if !$0 {
-                        sources.dismissError()
-                        localError = nil
-                    }
+
+            .onChange(of: sources.errorMessage) { _, value in
+                if let value, !value.isEmpty {
+                    TipCenter.shared.error(value)
+                    sources.dismissError()
                 }
-            )) {
-                Button("好", role: .cancel) {}
-            } message: {
-                Text(sources.errorMessage ?? localError ?? "")
+            }
+            .onChange(of: localError) { _, value in
+                if let value, !value.isEmpty {
+                    TipCenter.shared.error(value)
+                    localError = nil
+                }
+            }
+            .onChange(of: sources.stored) { _, value in
+                if value == nil {
+                    TipCenter.shared.show("已移除当前音源", symbol: "trash.circle.fill", tint: .orange)
+                }
             }
     }
 

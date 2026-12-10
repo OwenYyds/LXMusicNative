@@ -102,6 +102,19 @@
   - 更新成功后清理历史脚本文件，避免堆积
 - 实测：手动改动本地脚本后重启 App，日志出现 `[SOURCE] updated from remote`，脚本被还原为最新
 
+## 阶段 7：统一 tips 提示（已完成）
+
+- 新增 `Views/Tips.swift`：`TipCenter` + `TipOverlay`，底部浮层 tips
+  - `show()` 普通提示，2.4s 自动消失
+  - `error()` 错误提示，3.6s 自动消失
+  - `confirm()` 二次确认，带「取消 / 确认」按钮，需用户操作
+- 替换掉全部系统 alert / confirmationDialog（新建歌单需要输入框，保留 alert）
+- 修复 BUG：「从服务器同步歌单」会误弹出「上传本机歌单」二次确认
+  - 原因是 `confirmationDialog` 挂在会随同步状态变化的 List 上，内容刷新时被重新呈现
+  - 现在上传确认改为 tips，且不再依赖 dialog 的呈现状态
+- 同步结果（成功 / 空数据 / 失败）、清除缓存、下载失败、排行榜失败、音源导入与移除等都走同一条 tips
+- 播放页也挂了一份 TipOverlay，播放页内的提示同样以 tips 呈现
+
 ## 阶段 4：搜索 Tab 视觉细节（仅视觉）
 
 - 标题、搜索框、分段控件的间距与字号

@@ -127,6 +127,10 @@ struct PlayerView: View {
                     }
                 }
         )
+        .overlay(alignment: .bottom) {
+            TipOverlay()
+                .padding(.bottom, 78)
+        }
         .overlay(alignment: .top) {
             if let message = coordinator.transientMessage {
                 PlaybackToastBanner(message: message)
@@ -166,13 +170,11 @@ struct PlayerView: View {
             AddToPlaylistView(track: track)
                 .environmentObject(playlists)
         }
-        .alert("下载失败", isPresented: Binding(
-            get: { downloads.errorMessage != nil },
-            set: { if !$0 { downloads.dismissError() } }
-        )) {
-            Button("好", role: .cancel) {}
-        } message: {
-            Text(downloads.errorMessage ?? "")
+        .onChange(of: downloads.errorMessage) { _, value in
+            if let value, !value.isEmpty {
+                TipCenter.shared.error(value)
+                downloads.dismissError()
+            }
         }
     }
 

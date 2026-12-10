@@ -28,6 +28,13 @@ struct ContentView: View {
                 if tab == "settings" || tab == "sources" { selectedTab = 2 }
                 if tab == "search" { selectedTab = 0 }
             }
+            if ProcessInfo.processInfo.environment["LX_AUTO_TIP_CONFIRM"] == "1" {
+                try? await Task.sleep(nanoseconds: 800_000_000)
+                TipCenter.shared.confirm(
+                    "上传会用本机歌单覆盖服务器上的自定义歌单，确定继续？",
+                    confirmTitle: "覆盖上传"
+                ) {}
+            }
             if ProcessInfo.processInfo.environment["LX_AUTO_TEST_LYRIC_WY"] == "1" {
                 await sources.reloadIfNeeded()
                 for _ in 0..<20 where sources.info == nil {
@@ -73,6 +80,10 @@ struct ContentView: View {
                     .padding(.bottom, 58)
             }
         }
+        .overlay(alignment: .bottom) {
+            TipOverlay()
+                .padding(.bottom, player.current == nil ? 70 : 126)
+        }
         .overlay(alignment: .top) {
             if let message = coordinator.transientMessage {
                 PlaybackToastBanner(message: message)
@@ -97,18 +108,17 @@ struct ContentView: View {
                 .environmentObject(coordinator)
                 .environmentObject(playlists)
         }
-        .alert("播放失败", isPresented: Binding(
-            get: { player.errorMessage != nil || coordinator.errorMessage != nil },
-            set: {
-                if !$0 {
-                    player.dismissError()
-                    coordinator.dismissError()
-                }
+        .onChange(of: player.errorMessage) { _, value in
+            if let value, !value.isEmpty {
+                TipCenter.shared.error(value)
+                player.dismissError()
             }
-        )) {
-            Button("好", role: .cancel) {}
-        } message: {
-            Text(player.errorMessage ?? coordinator.errorMessage ?? "")
+        }
+        .onChange(of: coordinator.errorMessage) { _, value in
+            if let value, !value.isEmpty {
+                TipCenter.shared.error(value)
+                coordinator.dismissError()
+            }
         }
     }
 }
@@ -133,8 +143,7 @@ struct SettingsView: View {
     @EnvironmentObject private var playlists: PlaylistStore
     @StateObject private var sync = LXSyncManager()
     @AppStorage("lx.sourceAutoUpdate") private var sourceAutoUpdate = false
-    @State private var cacheMessage: String?
-    @State private var showPushConfirm = false
+
 
     var body: some View {
         NavigationStack {
@@ -201,7 +210,7 @@ struct SettingsView: View {
                         LyricCache.shared.clear()
                         URLCache.shared.removeAllCachedResponses()
                         CoverService.shared.clearCache()
-                        cacheMessage = "已清除播放地址、歌词、封面和网络缓存"
+                        TipCenter.shared.show("已清除播放地址、歌词、封面和网络缓存")
                     } label: {
                         Label("清除缓存", systemImage: "trash")
                     }
@@ -227,7 +236,12 @@ struct SettingsView: View {
                         .disabled(sync.isSyncing || sync.serverURL.isEmpty || sync.password.isEmpty)
 
                         Button {
-                            showPushConfirm = true
+                            TipCenter.shared.confirm(
+                                "上传会用本机歌单覆盖服务器上的自定义歌单，确定继续？",
+                                confirmTitle: "覆盖上传"
+                            ) {
+                                Task { await sync.push(store: playlists) }
+                            }
                         } label: {
                             Label("上传本机歌单", systemImage: "arrow.up.circle")
                         }
@@ -268,14 +282,6 @@ struct SettingsView: View {
             }
             .contentMargins(.bottom, 120, for: .scrollContent)
             .navigationTitle("设置")
-            .confirmationDialog("上传本机歌单？", isPresented: $showPushConfirm, titleVisibility: .visible) {
-                Button("上传，覆盖服务器歌单", role: .destructive) {
-                    Task { await sync.push(store: playlists) }
-                }
-                Button("取消", role: .cancel) {}
-            } message: {
-                Text("服务器上的自定义歌单会被本机歌单覆盖。")
-            }
             .task {
                 #if DEBUG
                 if let url = ProcessInfo.processInfo.environment["LX_AUTO_SYNC_URL"],
@@ -290,21 +296,18 @@ struct SettingsView: View {
                 }
                 #endif
             }
-            .alert("同步失败", isPresented: Binding(
-                get: { sync.errorMessage != nil },
-                set: { if !$0 { sync.dismissError() } }
-            )) {
-                Button("好", role: .cancel) {}
-            } message: {
-                Text(sync.errorMessage ?? "")
+            .onChange(of: sync.errorMessage) { _, value in
+                if let value, !value.isEmpty {
+                    TipCenter.shared.error(value)
+                    sync.dismissError()
+                }
             }
-            .alert("缓存", isPresented: Binding(
-                get: { cacheMessage != nil },
-                set: { if !$0 { cacheMessage = nil } }
-            )) {
-                Button("好", role: .cancel) {}
-            } message: {
-                Text(cacheMessage ?? "")
+            .onChange(of: sync.status) { _, value in
+                if value.hasPrefix("已") {
+                    TipCenter.shared.show(value)
+                } else if value.hasPrefix("服务器没有") {
+                    TipCenter.shared.show(value, symbol: "info.circle.fill", tint: .blue)
+                }
             }
         }
     }
@@ -335,13 +338,11 @@ struct DownloadsView: View {
             }
         }
         .navigationTitle("已下载")
-        .alert("下载失败", isPresented: Binding(
-            get: { downloads.errorMessage != nil },
-            set: { if !$0 { downloads.dismissError() } }
-        )) {
-            Button("好", role: .cancel) {}
-        } message: {
-            Text(downloads.errorMessage ?? "")
+        .onChange(of: downloads.errorMessage) { _, value in
+            if let value, !value.isEmpty {
+                TipCenter.shared.error(value)
+                downloads.dismissError()
+            }
         }
         .task {
             #if DEBUG
@@ -731,13 +732,11 @@ struct ChartSongsView: View {
             AddToPlaylistView(track: track)
                 .environmentObject(playlists)
         }
-        .alert("排行榜加载失败", isPresented: Binding(
-            get: { errorMessage != nil },
-            set: { if !$0 { errorMessage = nil } }
-        )) {
-            Button("好", role: .cancel) {}
-        } message: {
-            Text(errorMessage ?? "")
+        .onChange(of: errorMessage) { _, value in
+            if let value, !value.isEmpty {
+                TipCenter.shared.error(value)
+                errorMessage = nil
+            }
         }
     }
 
