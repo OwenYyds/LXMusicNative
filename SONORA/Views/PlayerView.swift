@@ -7,11 +7,12 @@ struct MiniPlayerBar: View {
     @EnvironmentObject private var player: PlayerEngine
     @EnvironmentObject private var coordinator: PlaybackCoordinator
     let track: MusicTrack
+    var namespace: Namespace.ID? = nil
     @Binding var showPlayer: Bool
 
     var body: some View {
         HStack(spacing: 12) {
-            TrackCover(track: track, size: AM.miniCoverSize, cornerRadius: AM.coverCorner)
+            cover
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(track.name)
@@ -22,57 +23,92 @@ struct MiniPlayerBar: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
+            .contentShape(Rectangle())
+            .onTapGesture { showPlayer = true }
 
             Spacer(minLength: 8)
 
-            Button {
-                player.toggle()
-            } label: {
-                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 20, weight: .medium))
-                    .frame(width: 36, height: 36)
-                    .contentShape(Rectangle())
+            // 空间不足时（分屏、横屏等）自动收起「下一首」，只保留播放/暂停
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 0) {
+                    playPauseButton
+                    nextButton
+                }
+                playPauseButton
             }
-            .buttonStyle(.plain)
-
-            Button {
-                Task { await coordinator.next() }
-            } label: {
-                Image(systemName: "forward.fill")
-                    .font(.system(size: 18, weight: .medium))
-                    .frame(width: 36, height: 36)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
         }
-        .padding(.horizontal, 10)
-        .frame(height: AM.miniPlayerHeight)
+        .padding(.leading, 8)
+        .padding(.trailing, 6)
+        .frame(height: 54)
         .background(
-            Color(uiColor: .secondarySystemGroupedBackground),
+            .regularMaterial,
             in: RoundedRectangle(cornerRadius: 14, style: .continuous)
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.06))
-        )
-        .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
-        .padding(.horizontal, 8)
+        .overlay(alignment: .bottom) {
+            // 播放进度：贴在卡片底部的细线，不参与布局
+            GeometryReader { proxy in
+                Capsule()
+                    .fill(AM.accent.opacity(0.9))
+                    .frame(width: max(0, proxy.size.width * player.progress), height: 2)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .allowsHitTesting(false)
+        }
         .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .onTapGesture { showPlayer = true }
+        .padding(.horizontal, 10)
+    }
+
+    private var playPauseButton: some View {
+        Button {
+            player.toggle()
+        } label: {
+            Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                .font(.system(size: 19, weight: .medium))
+                .frame(width: 36, height: 36)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var nextButton: some View {
+        Button {
+            Task { await coordinator.next() }
+        } label: {
+            Image(systemName: "forward.fill")
+                .font(.system(size: 17, weight: .medium))
+                .frame(width: 36, height: 36)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private var cover: some View {
+        let image = TrackCover(track: track, size: AM.miniCoverSize, cornerRadius: AM.coverCorner)
+        if let namespace {
+            image.matchedGeometryEffect(id: "nowPlayingCover", in: namespace, isSource: !showPlayer)
+        } else {
+            image
+        }
     }
 }
 
 struct PlayerView: View {
+    var namespace: Namespace.ID? = nil
+    @Binding var isPresented: Bool
     @EnvironmentObject private var player: PlayerEngine
     @EnvironmentObject private var sources: SourceManager
     @EnvironmentObject private var downloads: DownloadManager
     @EnvironmentObject private var coordinator: PlaybackCoordinator
     @EnvironmentObject private var playlists: PlaylistStore
-    @Environment(\.dismiss) private var dismiss
     @GestureState private var dragOffset: CGFloat = 0
     @State private var showQueue = false
     @State private var trackForPlaylist: MusicTrack?
     @State private var showLyrics = false
+    /// 展开动画期间先显示封面，保证与迷你播放器封面的视觉连续
+    @State private var revealLyrics = false
     @State private var backgroundImage: UIImage?
     @StateObject private var lyrics = LyricsController()
 
@@ -132,7 +168,9 @@ struct PlayerView: View {
                 }
                 .onEnded { value in
                     if value.translation.height > 120 {
-                        dismiss()
+                        withAnimation(.spring(response: 0.42, dampingFraction: 0.88)) {
+                            isPresented = false
+                        }
                     }
                 }
         )
@@ -151,6 +189,17 @@ struct PlayerView: View {
         .animation(.easeInOut(duration: 0.22), value: coordinator.transientMessage)
         .statusBarHidden(false)
         .preferredColorScheme(.dark)
+        .onChange(of: isPresented) { _, presented in
+            if presented {
+                revealLyrics = false
+                Task {
+                    try? await Task.sleep(nanoseconds: 420_000_000)
+                    withAnimation(.easeInOut(duration: 0.25)) { revealLyrics = true }
+                }
+            } else {
+                revealLyrics = false
+            }
+        }
         .task(id: player.current?.id) {
             backgroundImage = nil
             showLyrics = false
@@ -385,7 +434,7 @@ struct PlayerView: View {
 
     private var contentArea: some View {
         Group {
-            if showLyrics {
+            if showLyrics && revealLyrics {
                 LyricsPanel(
                     lyrics: lyrics,
                     track: player.current,
@@ -396,11 +445,22 @@ struct PlayerView: View {
                     }
                 )
             } else {
-                TrackCover(
-                    track: player.current ?? placeholderTrack,
-                    size: 300,
-                    cornerRadius: AM.largeCoverCorner
-                )
+                Group {
+                    if let namespace {
+                        TrackCover(
+                            track: player.current ?? placeholderTrack,
+                            size: 300,
+                            cornerRadius: AM.largeCoverCorner
+                        )
+                        .matchedGeometryEffect(id: "nowPlayingCover", in: namespace, isSource: isPresented)
+                    } else {
+                        TrackCover(
+                            track: player.current ?? placeholderTrack,
+                            size: 300,
+                            cornerRadius: AM.largeCoverCorner
+                        )
+                    }
+                }
                 .shadow(color: .black.opacity(0.45), radius: 26, y: 16)
             }
         }
@@ -644,12 +704,48 @@ private extension PlayerView {
     }
 }
 
+/// 封面内存缓存：让同一张封面在迷你播放器与播放页之间瞬时复用，保证转场时封面连续
+@MainActor
+final class CoverImageStore {
+    static let shared = CoverImageStore()
+    private let cache = NSCache<NSURL, UIImage>()
+
+    private init() {
+        cache.countLimit = 200
+    }
+
+    func cached(_ url: URL) -> UIImage? {
+        cache.object(forKey: url as NSURL)
+    }
+
+    func store(_ image: UIImage, for url: URL) {
+        cache.setObject(image, forKey: url as NSURL)
+    }
+
+    func load(_ url: URL) async -> UIImage? {
+        if let cached = cached(url) { return cached }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        // 部分平台的封面需要 Referer / UA 才允许访问
+        request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
+        request.setValue("https://www.kuwo.cn/", forHTTPHeaderField: "Referer")
+        guard let (data, _) = try? await URLSession.shared.data(for: request),
+              let image = UIImage(data: data) else {
+            DebugLog.write("[COVER] load failed \(url.host ?? "-")\(url.path)")
+            return nil
+        }
+        store(image, for: url)
+        return image
+    }
+}
+
 struct TrackCover: View {
     let track: MusicTrack
     let size: CGFloat
     var cornerRadius: CGFloat = 10
 
     @State private var fetchedURL: URL?
+    @State private var loadedImage: UIImage?
 
     private var displayURL: URL? {
         track.imageURL ?? fetchedURL
@@ -661,12 +757,10 @@ struct TrackCover: View {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFill()
-            } else if let url = displayURL {
-                AsyncImage(url: url) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: {
-                    placeholder
-                }
+            } else if let image = resolvedImage {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
             } else {
                 placeholder
             }
@@ -674,11 +768,28 @@ struct TrackCover: View {
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .task(id: track.id) {
-            guard track.localCoverURL == nil, track.imageURL == nil, track.platform == .kw else { return }
+            if let url = displayURL {
+                if loadedImage == nil { loadedImage = CoverImageStore.shared.cached(url) }
+                if loadedImage == nil, let image = await CoverImageStore.shared.load(url) {
+                    loadedImage = image
+                }
+                return
+            }
+            guard track.localCoverURL == nil, track.platform == .kw else { return }
             if let url = await CoverService.shared.coverURL(for: track) {
                 fetchedURL = url
+                if let image = await CoverImageStore.shared.load(url) {
+                    loadedImage = image
+                }
             }
         }
+    }
+
+    /// 优先使用内存缓存，命中时同步出图（转场时封面不会闪白）
+    private var resolvedImage: UIImage? {
+        if let loadedImage { return loadedImage }
+        guard let url = displayURL else { return nil }
+        return CoverImageStore.shared.cached(url)
     }
 
     private var placeholder: some View {
@@ -694,7 +805,6 @@ struct TrackCover: View {
         }
     }
 }
-
 
 struct LyricsPanel: View {
     @ObservedObject var lyrics: LyricsController

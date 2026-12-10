@@ -8,18 +8,36 @@ struct ContentView: View {
     @EnvironmentObject private var playlists: PlaylistStore
     @State private var showPlayer = false
     @State private var selectedTab = 0
+    @Namespace private var playerNamespace
 
     var body: some View {
-        TabView(selection: $selectedTab) {
-            SearchView()
-                .tabItem { Label("搜索", systemImage: "magnifyingglass") }
-                .tag(0)
-            LibraryView()
-                .tabItem { Label("媒体库", systemImage: "square.stack") }
-                .tag(1)
-            SettingsView()
-                .tabItem { Label("设置", systemImage: "gearshape") }
-                .tag(2)
+        ZStack {
+            TabView(selection: $selectedTab) {
+                SearchView()
+                    .withMiniPlayer(player: player, showPlayer: $showPlayer, namespace: playerNamespace)
+                    .tabItem { Label("搜索", systemImage: "magnifyingglass") }
+                    .tag(0)
+                LibraryView()
+                    .withMiniPlayer(player: player, showPlayer: $showPlayer, namespace: playerNamespace)
+                    .tabItem { Label("媒体库", systemImage: "square.stack") }
+                    .tag(1)
+                SettingsView()
+                    .withMiniPlayer(player: player, showPlayer: $showPlayer, namespace: playerNamespace)
+                    .tabItem { Label("设置", systemImage: "gearshape") }
+                    .tag(2)
+            }
+            // iOS 27 原生 Liquid Glass 底部栏：选中项使用系统蓝
+            .tint(Color(uiColor: .systemBlue))
+            // 向下滚动自动收起为图标条，向上滚动或回到顶部时重新展开
+            .tabBarMinimizeBehavior(.onScrollDown)
+
+            if player.current != nil {
+                PlayerView(namespace: playerNamespace, isPresented: $showPlayer)
+                    .opacity(showPlayer ? 1 : 0)
+                    .allowsHitTesting(showPlayer)
+                    .zIndex(10)
+                    .animation(.spring(response: 0.42, dampingFraction: 0.86), value: showPlayer)
+            }
         }
         .task {
             #if DEBUG
@@ -74,15 +92,9 @@ struct ContentView: View {
             }
             #endif
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if let track = player.current {
-                MiniPlayerBar(track: track, showPlayer: $showPlayer)
-                    .padding(.bottom, 58)
-            }
-        }
         .overlay(alignment: .bottom) {
             TipOverlay()
-                .padding(.bottom, player.current == nil ? 70 : 126)
+                .padding(.bottom, 8)
         }
         .overlay(alignment: .top) {
             if let message = coordinator.transientMessage {
@@ -100,13 +112,25 @@ struct ContentView: View {
             }
             #endif
         }
-        .fullScreenCover(isPresented: $showPlayer) {
-            PlayerView()
-                .environmentObject(player)
-                .environmentObject(sources)
-                .environmentObject(downloads)
-                .environmentObject(coordinator)
-                .environmentObject(playlists)
+        .task {
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["LX_AUTO_OPEN_PLAYER"] == "1" {
+                // 已经处于播放状态时也打开播放页（用于验证转场动画）
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                if player.current != nil, !showPlayer {
+                    showPlayer = true
+                }
+            }
+            #endif
+        }
+        .task(id: player.current?.id) {
+            // 提前把封面放进内存缓存，迷你播放器 → 播放页的转场才不会闪白
+            guard let track = player.current else { return }
+            if let url = track.imageURL {
+                _ = await CoverImageStore.shared.load(url)
+            } else if track.platform == .kw, let url = await CoverService.shared.coverURL(for: track) {
+                _ = await CoverImageStore.shared.load(url)
+            }
         }
         .onChange(of: player.errorMessage) { _, value in
             if let value, !value.isEmpty {
@@ -120,6 +144,30 @@ struct ContentView: View {
                 coordinator.dismissError()
             }
         }
+    }
+}
+
+
+/// 把迷你播放器作为 Tab 内容的安全区插入，紧贴原生 Tab Bar 上方
+private struct MiniPlayerInset: ViewModifier {
+    @ObservedObject var player: PlayerEngine
+    @Binding var showPlayer: Bool
+    var namespace: Namespace.ID
+
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 8) {
+            if let track = player.current {
+                MiniPlayerBar(track: track, namespace: namespace, showPlayer: $showPlayer)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(response: 0.35, dampingFraction: 0.9), value: player.current?.id)
+    }
+}
+
+extension View {
+    func withMiniPlayer(player: PlayerEngine, showPlayer: Binding<Bool>, namespace: Namespace.ID) -> some View {
+        modifier(MiniPlayerInset(player: player, showPlayer: showPlayer, namespace: namespace))
     }
 }
 

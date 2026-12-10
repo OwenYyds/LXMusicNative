@@ -162,6 +162,28 @@
 
 顺带修掉一个真实 bug：媒体库 `snapshot` 之前是 `@State` 异步构建，直接 push 子页面时会拿到空快照（表现为「还没有歌手」），现在改为实时派生。
 
+## 阶段 12：底部交互系统重构（已完成）
+
+**Tab Bar（原生）**
+- 保留系统 `TabView`，使用 iOS 27 原生 Liquid Glass 底部栏（系统材质、悬浮、自动处理 Home Indicator 与安全区）
+- `.tint(.systemBlue)`：选中项使用系统蓝
+- `.tabBarMinimizeBehavior(.onScrollDown)`：向下滚动收起为图标条，向上滚动/回顶展开
+- 各 Tab 视图常驻，切换时保留独立滚动位置
+
+**迷你播放器**
+- 从「贴边通栏 + 58pt 硬编码偏移」改为 `safeAreaInset(edge: .bottom)` 插入到 Tab 内容安全区，紧贴 Tab Bar 上方
+- Tab Bar 收起/展开时，安全区随之变化，迷你播放器自动跟随，不存在重叠或跳动
+- 材质改为 `.regularMaterial`，去掉重阴影与描边；封面 40pt / 圆角 6
+- 播放/暂停与下一首各自独立点击区域，主体点击展开播放页
+- 底部 2pt 进度线，跟随播放进度
+- `ViewThatFits`：空间不足时自动只保留播放/暂停
+
+**播放页转场**
+- 由 `fullScreenCover` 改为同一窗口内的 overlay 呈现，`matchedGeometryEffect` 让封面从迷你播放器位置放大到播放页
+- 展开动画期间先展示封面（420ms）再切歌词，保证封面视觉连续
+- 下滑收起（drag 手势），收起后迷你播放器状态不变；AVPlayer 全程未重建
+- 新增 `CoverImageStore` 内存封面缓存 + Referer/UA 请求头，封面在转场时即时命中，不闪白
+
 ## 阶段 4：搜索 Tab 视觉细节（仅视觉）
 
 - 标题、搜索框、分段控件的间距与字号
