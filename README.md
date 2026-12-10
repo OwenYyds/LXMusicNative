@@ -1,44 +1,98 @@
+<div align="center">
+
+<img src="docs/icon.png" width="120" alt="LX Music Native">
+
 # LX Music Native
 
-一个原生 iOS 音乐 App：**SwiftUI + JavaScriptCore 音源宿主 + 多平台搜索/排行榜 + AVPlayer 播放**。
+**一个用 SwiftUI 写的原生 iOS 音乐播放器，复用 LX Music 自定义音源。**
 
-- 不依赖 React Native / Electron
-- 面向 iOS 27+
-- 个人自签使用，不面向 App Store（原因见 `docs/FEASIBILITY.md`）
-- 工程不内置任何音源、key 或音源链接
+原生界面 · Apple Music 风格 · 多平台聚合搜索 · 无 Electron / 无 React Native
 
-## 已实现
+[![Platform](https://img.shields.io/badge/Platform-iOS%2027%2B-black?logo=apple)](https://developer.apple.com/ios/)
+[![Swift](https://img.shields.io/badge/Swift-5-orange?logo=swift)](https://swift.org)
+[![UI](https://img.shields.io/badge/UI-SwiftUI-blue)](https://developer.apple.com/xcode/swiftui/)
+[![Engine](https://img.shields.io/badge/Audio-AVPlayer-green)](https://developer.apple.com/av-foundation/)
+[![Sources](https://img.shields.io/badge/Sources-LX%20Music-red)](https://github.com/lyswhut/lx-music-desktop)
+[![Sign](https://img.shields.io/badge/Sign-Personal%20Only-lightgrey)](#自签名与安装)
+
+</div>
+
+---
+
+## 目录
+
+- [简介](#简介)
+- [截图](#截图)
+- [功能](#功能)
+- [系统要求](#系统要求)
+- [自签名与安装](#自签名与安装)
+- [使用流程](#使用流程)
+- [项目结构](#项目结构)
+- [技术实现](#技术实现)
+- [数据与隐私](#数据与隐私)
+- [已知限制](#已知限制)
+- [常见问题](#常见问题)
+- [致谢与声明](#致谢与声明)
+
+---
+
+## 简介
+
+**LX Music Native** 是把 [LX Music](https://github.com/lyswhut/lx-music-desktop) 的「自定义音源」能力搬到原生 iOS 上的一次尝试：
+
+- 用 **JavaScriptCore** 运行 LX 的 `.js` 音源脚本，内置官方 `user-api-preload.js` 与原生桥（网络、MD5、AES、RSA、定时器）
+- 用 **AVPlayer** 做在线播放，支持后台播放、锁屏与灵动岛信息、系统音量、AirPlay
+- 用 **SwiftUI** 重写界面，整体对齐 Apple Music 的布局与交互
+- 搜索把 5 个平台（酷我 / 酷狗 / QQ音乐 / 网易云 / 咪咕）合并成一份结果，按音质与相关性排序
+
+App **不内置任何音源、Key 或音源链接**，音源由使用者自行导入，保存在 App 沙盒内。
+
+> 仅供个人学习与自用，请自行确认所在地区的法律与各平台服务条款。
+
+---
+
+## 截图
+
+<table>
+<tr>
+<td align="center"><img src="docs/screenshots/search.jpg" width="240"><br><sub>聚合搜索（单曲）</sub></td>
+<td align="center"><img src="docs/screenshots/search-playlists.jpg" width="240"><br><sub>歌单搜索</sub></td>
+<td align="center"><img src="docs/screenshots/charts.jpg" width="240"><br><sub>音乐排行榜</sub></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/screenshots/player.jpg" width="240"><br><sub>播放页（歌词）</sub></td>
+<td align="center"><img src="docs/screenshots/queue.jpg" width="240"><br><sub>待播清单</sub></td>
+<td align="center"><img src="docs/screenshots/library.jpg" width="240"><br><sub>媒体库</sub></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/screenshots/library-songs.jpg" width="240"><br><sub>歌曲（含下载标记）</sub></td>
+<td align="center"><img src="docs/screenshots/settings.jpg" width="240"><br><sub>设置 / 音源</sub></td>
+<td align="center"></td>
+</tr>
+</table>
+
+---
+
+## 功能
 
 ### 音源（设置 → 音源）
 
-- 导入 LX 自定义音源：
-  - 本地 `.js` 文件
-  - http(s) 链接导入
-- 更换音源、移除音源
-- 解析音源 `inited`，显示支持的平台和音质
-- JavaScriptCore 沙箱：网络、MD5/AES/RSA、定时器桥
-- 同一时间使用一个当前音源，导入新音源会替换旧的
-- 音源信息只保存在 App 运行时容器，不写入工程
-- **自动更新音源**（仅链接导入可用）：
-  - 设置里打开「自动更新音源」
-  - 每次打开 App 都会用原链接重新下载脚本
-  - 内容有变化才替换并重新加载；没有变化不做任何事
-  - 本地文件导入的音源不支持自动更新
+- 导入 LX 自定义音源：本地 `.js` 文件 或 http(s) 链接
+- 更换音源、移除音源，解析 `inited` 显示支持的平台与音质
+- JavaScriptCore 沙箱 + 原生桥：`lx.request` / MD5 / AES / RSA / 定时器
+- **自动更新**（仅链接导入可用）：每次打开 App 用原链接重新拉取，内容有变化才替换并重新加载
+- 同一时间只有一个当前音源；脚本只存在 App 容器，不写入工程
 
 ### 搜索
 
 - 一次搜索全部平台：酷我、酷狗、QQ音乐、网易云、咪咕
-- 类型只有三个：单曲、歌单、歌手
+- 三种类型：单曲、歌单、歌手
 - 结果合并去重后排序：
-  1. 音质（Hi-Res > FLAC > 320k > 128k）
-  2. 相关性（歌名/歌手命中程度）
-  3. 平台优先级（同音质同相关性时：网易云 > QQ音乐 > 酷狗 > 酷我 > 咪咕）
-- 分页加载
-- 搜索结果采用 Apple Music 行样式：封面 + 歌名 + 歌手·专辑 + 右侧「⋯」菜单
-- 点整行播放/暂停；「⋯」菜单里可播放、下载、添加到歌单，并显示来源/时长/音质
-- 分割线内缩到文字起始位置
-
-各类型支持的平台：
+  1. **音质**：Hi-Res > FLAC > 320k > 128k
+  2. **相关性**：歌名 / 歌手命中程度
+  3. **平台优先级**：网易云 > QQ音乐 > 酷狗 > 酷我 > 咪咕
+- 分页加载；Apple Music 风格行样式（封面 + 歌名 + 歌手·专辑 + 「⋯」菜单）
+- 已下载的歌曲带红色下载标记
 
 | 类型 | 支持平台 |
 |---|---|
@@ -49,271 +103,214 @@
 ### 排行榜
 
 - 入口：搜索页右上角图表按钮
-- 支持酷我、酷狗、QQ音乐、网易云
-- 榜单歌曲支持播放、下载、加入歌单
+- 支持酷我、酷狗、QQ音乐、网易云，榜单歌曲可播放 / 下载 / 加入歌单
 
 ### 播放
 
-- AVPlayer 在线播放
-- 后台音频
-- 全屏播放页
-- 迷你播放条
-- 播放/暂停、上一首/下一首、拖动进度
-- 随机播放（开关）
-- 循环播放：关闭 / 列表循环 / 单曲循环（repeat.1）
-- 播放音质设置（128k / 320k / FLAC / Hi-Res）
-- 所选音质不可用时自动使用最高可用音质
-- 歌曲播完立即进入结束状态
-- 播完自动播放队列下一首（顺序/随机）
-- 最后一首播完停止，不循环
-- 结束后再次播放会从头重播
-- 全屏播放页可下拉收起
-- 歌词显示：点击封面或右上角歌词按钮切换封面/歌词；当前行高亮、自动滚动、点击歌词跳转进度
-
-### 歌词
-
-- 获取顺序：
-  1. 当前 LX 音源的 `lyric` action（最准确，含逐字歌词）
-  2. 同平台公开接口：酷我 `songinfoandlrc`、酷狗 `krcs + lyrics/download`
-  3. 网易云搜索同曲后取歌词（跨平台兜底）
-- 支持 LRC 解析：
-  - 一行多个时间标签
-  - `[mm:ss.xx]` / `[mm:ss:xx]` / `[hh:mm:ss.xx]`
-  - LX 逐字歌词 `lxlyric` 自动转普通歌词
-- 原文 + 翻译（`tlyric`）对齐显示
-- 播放页点封面或右上角按钮切换歌词页
-- 当前行高亮、自动居中滚动
-- 点击任意歌词行跳转到对应时间
-- 用户手动滚动时暂停自动跟随，2 秒后恢复
-- 歌词按“音源 + 平台 + songmid”缓存，设置页可清除
-
-### 跨音源自动回退
-
-当前渠道无法播放时，自动尝试其他渠道：
-
-```text
-KG → KW → TX → WY → MG
-```
-
-- 自动跳过当前音源不支持的平台
-- 按歌名、歌手、时长匹配同曲
-- 切换时显示短提示：
-  - “正在尝试酷狗音源…”
-  - “已切换到酷狗播放”
-- 所有渠道都失败才提示“歌曲当前无法播放”
-- 只替换当前播放队列项，不修改用户保存的歌单
-
-### 下载与本地优先
-
-- 独立下载音质设置
-- 下载列表、离线播放、删除下载
-- 本地封面
-- 下载数据保存在 App 容器
-- 同一 Bundle ID 重新自签/安装不会丢失
-- 删除 App 才会清空
-- 歌单/队列中的歌曲若已有下载文件，优先播放本地文件
-- 本地文件匹配：歌曲 ID，或平台 + songmid
+- AVPlayer 在线播放，跨音源自动降级：`酷狗 → 酷我 → QQ → 网易云 → 咪咕`
+- 后台音频、锁屏 / 灵动岛信息（封面、进度、上一首下一首）
+- Apple Music 风格播放页：
+  - 顶部小封面 + 歌名/歌手 + 收藏 + 更多菜单
+  - 默认显示歌词，无歌词显示大封面（点击切换）
+  - 歌曲进度条 + 剩余时间、播放控制、系统音量条
+  - 底部：歌词 / AirPlay / 播放列表；无歌词时歌词按钮置灰
+- 待播清单内嵌在播放页，顶部只有「随机播放」和「循环播放」（关闭 / 列表循环 / 单曲循环）
+- 多源歌词：音源 `lyric` → 酷我 → 酷狗（hash / 关键词）→ 网易云多候选
+- 播放地址缓存，可在设置里清空
 
 ### 媒体库
 
-按 Apple Music 逻辑，把歌单和下载合并成一个「媒体库」：
+- 歌单和下载合并成「媒体库」，按 Apple Music 逻辑分类：
+  - 播放列表 / 歌手 / 专辑 / 歌曲 / 已下载
+- 歌曲 = 所有歌单歌曲 + 所有下载，自动去重，已下载显示下载图标
+- 歌手、专辑自动分组，点进去是该歌手 / 专辑的歌曲
 
-- 媒体库首页：播放列表 / 歌手 / 专辑 / 歌曲 / 已下载，右侧显示数量
-- 歌曲：来自所有歌单 + 所有下载，自动去重；已下载的歌曲右侧显示红色下载图标
-- 歌手：按歌手分组，点进去看该歌手的歌曲
-- 专辑：按专辑分组，点进去看该专辑的歌曲
-- 播放列表：原来的自定义歌单（新建/删除/详情）
-- 已下载：原来的下载列表（离线播放/左滑删除）
-- 搜索结果里已下载的歌曲也会显示下载图标
+### 其他
 
-### 自定义歌单
+- 自定义歌单：新建、删除、添加歌曲、播放全部
+- 下载：离线播放、左滑删除、封面与元数据本地保存
+- LX Music 数据同步（协议 v4）：AES-128-ECB + RSA-OAEP 认证，WebSocket 同步自定义歌单
+- 迷你播放条、播放结束自动下一首、播放地址与歌词缓存
 
-- 新建歌单、删除歌单
-- 歌单详情
-- 添加歌曲：
-  - 搜索结果长按
-  - 播放页“收藏”
-  - 榜单/歌单页面添加
-- 移除歌曲
-- 播放全部
-- 按歌单队列播放
-- 歌单持久化保存在 App 容器
+---
 
-### LX 数据同步
+## 系统要求
 
-- 设置页配置 LX 同步服务器地址和密码
-- 从服务器拉取歌单
-- 上传本机歌单
-- 使用 LX Sync Server v4 协议：
-  - AES/RSA 认证
-  - WebSocket
-  - message2call
-  - gzip
-- 兼容 LX `MusicInfo` 的 `meta.songId` / `meta.hash` / `meta.picUrl` / `meta.qualitys` 结构
-- 只同步“自定义歌单”
-- 服务器默认列表/我喜欢的列表保留服务器数据
-- 拉取会替换本机自定义歌单
-- 上传会覆盖服务器自定义歌单，界面有确认提示
+| 项目 | 版本 |
+|---|---|
+| iOS | 27.0+ |
+| Xcode | 27.0+ |
+| Swift | 5（Swift 6 语言模式未启用） |
+| 设备 | iPhone（未适配 iPad 分栏） |
 
-### 系统媒体控制
+---
 
-- 锁屏/控制中心使用系统 Now Playing
-- 封面写入 `MPMediaItemPropertyArtwork`
-- 灵动岛复用系统 Now Playing 封面
-- 不使用额外 Live Activity 小组件
-- 支持播放/暂停、上一曲、下一曲、拖动进度
-- Now Playing 写入队列位置信息
-- 后台播放
+## 自签名与安装
 
-### 缓存
+工程**不含签名配置**，需要用自己的 Apple ID 签名后安装。
 
-- 当前 App 运行期间缓存“歌曲 + 音质”的播放地址
-- 同一歌曲 + 同一音质不重复请求音源
-- 设置页可清除：
-  - 播放地址缓存
-  - 封面缓存
-  - 网络缓存
-- 重启 App 后播放地址缓存清空
+### 方式一：Xcode 直装（推荐）
 
-### 界面
+```bash
+git clone https://github.com/OwenYyds/LXMusicNative.git
+cd LXMusicNative
+open LXMusicNative.xcodeproj
+```
 
-- 参照 Apple Music 逐步调整外观（见 `docs/UI-PLAN.md`，只改布局与外观，不改功能）
-- 三个 Tab：搜索、媒体库、设置（歌单/下载合并进媒体库，音源合并进设置）
-- 全局主题色使用 Apple Music 红
-- Apple Music 风格迷你播放器：全宽、上方细分割线、封面 + 歌名 + 播放/暂停，底部保留进度细线
-- Apple Music 风格播放页：
-  - 顶部小封面 + 歌名/歌手 + 收藏（☆）+ 更多（⋯）
-  - 中间区域默认显示歌词；没有歌词时显示大封面（点封面/歌词按钮可切换）
-  - 歌曲进度条（左已播 / 右剩余）+ 播放控制 + 系统音量条
-  - 底部三个按钮：歌词、AirPlay、播放列表；无歌词时歌词按钮置灰不可点
-- 点底部「列表」按钮，播放页中间区域直接切换为待播清单（不弹新页面）：
-  - 顶部两个开关：随机播放、循环播放（关闭 → 列表循环 → 单曲循环 repeat.1）
-  - 下面是「待播清单」，点任意一首直接播放
-  - 当前激活的底部按钮显示为白色实心圆
-- 全屏播放页 + 迷你播放条
-- App 桌面图标已自定义
+1. 选中 target `LXMusicNative` → **Signing & Capabilities**
+2. 勾选 `Automatically manage signing`，Team 选择自己的 Apple ID
+3. 修改 `Bundle Identifier` 为任意唯一值（例如 `com.yourname.LXMusicNative`）
+4. 连接 iPhone，选择真机后 `Run`
 
-## 运行与自签
+> 免费 Apple ID 签名的 App **7 天过期**，到期需重新安装；付费开发者账号为 1 年。
 
-1. 用 Xcode 27+ 打开 `LXMusicNative.xcodeproj`
-2. 选择开发者 Team，按需修改 Bundle Identifier
-3. 选择 iOS 27 模拟器或真机运行
+### 方式二：命令行构建
 
-真机自签：
+```bash
+# 模拟器
+xcodebuild -project LXMusicNative.xcodeproj -scheme LXMusicNative \
+  -configuration Debug -destination 'generic/platform=iOS Simulator' \
+  -derivedDataPath build build CODE_SIGNING_ALLOWED=NO
 
-- 免费 Apple ID：7 天有效
-- 付费开发者账号：1 年有效
-- 到期重签即可
+# 真机（先配置好签名）
+xcodebuild -project LXMusicNative.xcodeproj -scheme LXMusicNative \
+  -configuration Release -destination 'generic/platform=iOS' \
+  -derivedDataPath build build
+```
+
+### 方式三：AltStore / Sideloadly
+
+用 Xcode 构建出 `.ipa` 后，通过 AltStore、Sideloadly 等工具用个人证书签名安装。
+
+---
 
 ## 使用流程
 
-1. 打开「设置 → 音源」：
-   - 点“导入 LX 音源 (.js)”从文件 App 选择；或
-   - 在“通过链接导入”里粘贴音源链接
-2. 等待状态显示“已加载”，确认支持的平台
-3. 回到「搜索」页：
-   - 选择平台
-   - 切换「单曲 / 歌单 / 歌手」
-   - 输入关键词搜索
-4. 搜索页右上角图表按钮打开排行榜
-5. 点击歌曲播放；播放页可切换顺序/随机、查看队列
-6. 播放页点“收藏”或搜索结果长按，添加到自己歌单
-7. 「歌单」页管理歌单、播放全部
-8. 「下载」页管理下载和离线播放
-9. 「设置」页调整音质、清缓存、配置 LX 数据同步
+1. 打开 **设置 → 音源**，用链接或本地 `.js` 导入 LX 音源
+   - 导入后可在设置里打开 **自动更新音源**
+2. 回到 **搜索**，输入关键词，切换单曲 / 歌单 / 歌手
+3. 点歌曲直接播放；点「⋯」可下载、加入歌单
+4. 播放页点底部「列表」查看待播清单，用顶部两个开关控制随机 / 循环
+5. 歌单与下载的内容统一在 **媒体库** 里查看
 
-> 音源文件包含你的 key，工程里没有内置任何音源；请勿把音源提交到公开仓库。
+---
 
-## 数据与缓存位置
+## 项目结构
 
-- 音源脚本：App 容器 `Application Support/LXMusicSources`
-- 下载文件：App 容器 `Application Support/LXMusicDownloads`
-- 自定义歌单：App 容器 `Application Support/LXMusicPlaylists`
-- 播放地址缓存：内存，App 重启后清空
-- 歌词缓存：内存，App 重启后清空
-- 同步服务器地址：UserDefaults
-- 同步密码不持久化，每次同步需要重新输入
-
-## 架构
-
-```text
-SwiftUI Views
-  SearchView / ChartsView / PlaylistsView / DownloadsView
-  SourcesView / SettingsView / PlayerView / MiniPlayerBar
-        │
-        ├── SearchService
-        │     ├── 五平台单曲搜索
-        │     ├── 歌单/歌手搜索
-        │     └── ChartService（酷我/酷狗/QQ/网易云榜单）
-        │
-        ├── PlaylistStore（自定义歌单持久化）
-        ├── LXSyncManager / LXSyncClient（LX 同步服务器）
-        │
-        ├── PlaybackCoordinator
-        │     ├── 队列、顺序/随机、自动下一首
-        │     ├── 跨音源回退
-        │     └── 本地文件优先
-        │
-        ├── SourceManager（持久化、加载、musicUrl 调用）
-        │      └── LXSourceRuntime
-        │             ├── JavaScriptCore + 官方 user-api-preload.js
-        │             ├── __lx_native_call__：网络 / init / response
-        │             ├── crypto：MD5 / AES / RSA
-        │             └── setTimeout
-        │
-        └── PlayerEngine
-               ├── AVPlayer + AVAudioSession
-               ├── Now Playing / 封面 / 队列信息
-               └── MPRemoteCommandCenter（播放/暂停/上一曲/下一曲/进度）
+```
+LXMusicNative/
+├── LXMusicNative.xcodeproj
+├── LXMusicNative/
+│   ├── App/
+│   │   └── LXMusicNativeApp.swift      # 入口、环境对象注入、启动时检查音源更新
+│   ├── Models/
+│   │   └── Models.swift                # 数据模型、歌单存储、下载管理、LX 同步、各类缓存
+│   ├── Source/
+│   │   ├── SourceManager.swift         # 音源导入/替换/移除、自动更新、脚本存储
+│   │   └── LXSourceRuntime.swift       # JavaScriptCore 宿主与原生桥
+│   ├── Search/
+│   │   └── SearchService.swift         # 多平台搜索、聚合排序、排行榜、歌单/歌手搜索
+│   ├── Player/
+│   │   ├── PlayerEngine.swift          # AVPlayer、Now Playing、播放队列与播放模式
+│   │   └── LyricsController.swift      # 多源歌词获取、解析、滚动定位
+│   ├── Views/
+│   │   ├── ContentView.swift           # Tab、设置页、歌单页、下载页
+│   │   ├── SearchView.swift            # 搜索页、排行榜页、歌单详情
+│   │   ├── PlayerView.swift            # 播放页、待播清单、歌词面板、音量条、AirPlay
+│   │   ├── LibraryView.swift           # 媒体库首页与歌手/专辑/歌曲
+│   │   ├── SourcesView.swift           # 音源管理页
+│   │   └── DesignSystem.swift          # Apple Music 风格设计变量与小组件
+│   ├── Resources/
+│   │   ├── Info.plist
+│   │   └── LXUserAPI.js                # 官方 user-api-preload.js
+│   └── Assets.xcassets
+├── docs/
+│   ├── FEASIBILITY.md                  # 为什么不上架、方案对比
+│   ├── UI-PLAN.md                      # UI 对齐 Apple Music 的分阶段记录
+│   ├── VERIFICATION.md                 # 验证清单
+│   └── screenshots/
+└── README.md
 ```
 
-## 调试开关（仅 DEBUG）
+---
 
-通过 `SIMCTL_CHILD_` 环境变量可在模拟器自动测试：
+## 技术实现
 
-```bash
-SIMCTL_CHILD_LX_AUTO_SEARCH='周杰伦' \
-SIMCTL_CHILD_LX_AUTO_PLAY=1 \
-SIMCTL_CHILD_LX_AUTO_PLATFORM=kw \
-xcrun simctl launch --terminate-running-process booted com.owen.LXMusicNative
-```
+| 模块 | 方案 |
+|---|---|
+| 音源执行 | `JavaScriptCore` 沙箱，注入 LX 的 `user-api-preload.js` v2.0.0 |
+| 原生桥 | URLSession 请求、CryptoKit MD5、CommonCrypto AES、Security RSA、GCD 定时器 |
+| 播放 | `AVPlayer` + `AVAudioSession(.playback)` + 后台音频 |
+| 系统集成 | `MPNowPlayingInfoCenter`、`MPRemoteCommandCenter`、`MPVolumeView`、`AVRoutePickerView` |
+| 搜索 | 各平台公开接口并发请求，按 `名称|歌手` 归一化去重后打分排序 |
+| 歌词 | 音源 `lyric` 优先，失败按酷我 → 酷狗 → 网易云多候选回退 |
+| 同步 | LX Music 同步协议 v4：`AES-128-ECB` 传输加密 + `RSA-OAEP(SHA1)` 握手，WebSocket 通道 |
+| 界面 | SwiftUI，iOS 26/27 液态玻璃 Tab、Apple Music 风格设计变量（`DesignSystem.swift`） |
 
-常用变量：
+---
 
-- `LX_AUTO_SEARCH`：启动后自动搜索
-- `LX_AUTO_PLAY=1`：自动播放第一条结果
-- `LX_AUTO_PLATFORM=kw|kg|tx|wy|mg`
-- `LX_AUTO_SCOPE=songs|playlists|artists`
-- `LX_AUTO_QUALITY=128k|320k|flac|flac24bit`
-- `LX_AUTO_OPEN_CHARTS=1`：打开排行榜
-- `LX_AUTO_OPEN_PLAYER=1`：自动打开全屏播放页
-- `LX_AUTO_OPEN_QUEUE=1`：打开播放列表
-- `LX_AUTO_SYNC_URL` / `LX_AUTO_SYNC_PASSWORD`：自动测试 LX 同步
+## 数据与隐私
 
-调试日志写入 App 的 `Documents/lx-debug.log`。
+- App **不收集、不上传**任何数据，没有统计 SDK
+- 所有数据只在本机：
+  - 音源脚本：`Library/Application Support/LXMusicSources/`
+  - 下载歌曲与封面：`Library/Application Support/LXMusicDownloads/`
+  - 歌单、设置：`UserDefaults`
+- 音源链接与 Key 只由使用者自己输入，仓库中不含任何真实音源信息
+- 网络请求只发生在：音源脚本下载、音源声明的内容接口、歌词接口、你配置的 LX 同步服务器
+
+---
 
 ## 已知限制
 
-- 只支持一个当前音源，导入新音源会替换
-- 咪咕只支持单曲搜索；不支持排行榜、歌单/歌手搜索
-- QQ音乐暂不支持歌手搜索
-- 排行榜目前覆盖酷我、酷狗、QQ音乐、网易云
-- 没有评论、MV、每日推荐
-- 歌词不含逐字卡拉 OK 高亮动画（逐字歌词会被转成整行歌词）
-- 下载没有百分比进度和断点续传
-- 没有单曲循环/列表循环模式；自动播完最后一首停止，手动下一首会循环
-- 没有 CarPlay、淡入淡出、均衡器
-- 没有 URL 请求头代理；音源返回地址需要 Referer/Cookie 时可能无法播放
-- 音频格式依赖 AVPlayer；常见 mp3/flac 可用，ape 等未验证
-- 跨音源回退按歌名/歌手/时长匹配，极少数同名版本可能匹配错误
-- 网易云部分搜索结果没有封面，会显示占位图
-- 第三方搜索/榜单接口可能失效或限流，需要后续更新
-- `Info.plist` 放开了 ATS（允许 HTTP），仅适合个人自签
-- 没有内置音源/key；key 失效时需要自行更新音源
-- 灵动岛显示依赖系统 Now Playing 和设备支持，模拟器不一定可见
+- 咪咕不支持排行榜、歌单搜索、歌手搜索；QQ音乐不支持歌手搜索
+- 没有评论、MV、电台、播客
+- 下载没有进度条与断点续传（小文件直下）
+- 不支持自定义请求头代理（部分音源返回的地址需要 UA / Referer 时会失败）
+- 排行榜接口依赖平台公开接口，可能被限流或失效
+- 免费证书 7 天过期，需要重新签名安装
 
-## 相关文档
+---
 
-- [可行性分析](docs/FEASIBILITY.md)
-- [验证报告](docs/VERIFICATION.md)
-- [Apple Music 风格重构计划](docs/UI-PLAN.md)
+## 常见问题
+
+<details>
+<summary><b>导入音源后播放提示「请先导入音源」？</b></summary>
+
+确认音源脚本已加载成功（设置 → 音源里状态显示「已加载」）。若显示「未加载」，检查脚本是否是 LX 可用的自定义音源格式，或链接是否可访问。
+</details>
+
+<details>
+<summary><b>某首歌播放失败 / 只有部分平台能播？</b></summary>
+
+App 会按 `酷狗 → 酷我 → QQ → 网易云 → 咪咕` 顺序自动降级并提示，全部失败通常是音源不支持该平台或版权限制。
+</details>
+
+<details>
+<summary><b>歌词显示「暂无歌词」？</b></summary>
+
+歌词来自音源与多个平台的公开接口，冷门歌曲、纯音乐、翻唱可能确实没有。
+</details>
+
+<details>
+<summary><b>自动更新音源没有生效？</b></summary>
+
+自动更新只对「链接导入」的音源有效；本地 `.js` 导入的不会更新。另外只有远程内容与本地不一致时才会替换，内容没变不会有任何动作。
+</details>
+
+<details>
+<summary><b>为什么不上架 App Store？</b></summary>
+
+音源机制依赖用户自行提供的第三方脚本，涉及平台版权与分发合规问题，详见 [`docs/FEASIBILITY.md`](docs/FEASIBILITY.md)。
+</details>
+
+---
+
+## 致谢与声明
+
+- 音源规范、`user-api-preload.js` 与同步协议来自 [lx-music-desktop](https://github.com/lyswhut/lx-music-desktop) / [lx-music-mobile](https://github.com/lyswhut/lx-music-mobile)，遵循其各自许可证
+- 界面设计参考 Apple Music，仅用于个人学习
+- 本项目**不提供、不内置、不分发任何音源、音乐内容或破解能力**；所有内容均来自使用者自行配置的第三方服务
+- 请勿用于商业用途；因使用本项目产生的任何后果由使用者自行承担
+
+<div align="center"><sub>Made with SwiftUI · For personal use only</sub></div>

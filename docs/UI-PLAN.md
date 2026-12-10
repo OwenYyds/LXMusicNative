@@ -138,7 +138,7 @@
 
 ## 阶段 8：收尾
 
-- 更新 `docs/screenshots`
+- 更新 `docs/screenshots`（当前截图：search / search-playlists / charts / player / queue / library / library-songs / settings）
 - 更新 README / VERIFICATION
 - 回归测试：搜索、歌单、下载、同步、歌词、跨音源回退、Now Playing
 
