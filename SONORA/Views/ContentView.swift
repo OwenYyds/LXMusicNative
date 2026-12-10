@@ -333,6 +333,7 @@ struct SettingsView: View {
             .contentMargins(.bottom, 120, for: .scrollContent)
             .trackBottomChrome(chrome)
             .navigationTitle("设置")
+            .navigationBarTitleDisplayMode(.inline)
             .task {
                 #if DEBUG
                 if let url = ProcessInfo.processInfo.environment["LX_AUTO_SYNC_URL"],
