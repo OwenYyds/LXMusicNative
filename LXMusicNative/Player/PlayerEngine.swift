@@ -292,23 +292,26 @@ final class PlayerEngine: NSObject, ObservableObject {
 
 // MARK: - Playback queue
 
-enum PlaybackMode: String, CaseIterable, Identifiable {
-    case sequential
-    case shuffle
+/// 循环模式：关闭 / 列表循环 / 单曲循环
+enum RepeatMode: String, CaseIterable, Identifiable {
+    case off
+    case all
+    case one
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .sequential: return "顺序播放"
-        case .shuffle: return "随机播放"
+        case .off: return "不循环"
+        case .all: return "列表循环"
+        case .one: return "单曲循环"
         }
     }
 
     var systemImage: String {
         switch self {
-        case .sequential: return "arrow.right"
-        case .shuffle: return "shuffle"
+        case .off, .all: return "repeat"
+        case .one: return "repeat.1"
         }
     }
 }
@@ -319,8 +322,11 @@ final class PlaybackCoordinator: ObservableObject {
     @Published private(set) var currentIndex = 0
     @Published var errorMessage: String?
     @Published private(set) var transientMessage: String?
-    @Published var mode: PlaybackMode {
-        didSet { UserDefaults.standard.set(mode.rawValue, forKey: "lx.playbackMode") }
+    @Published var isShuffle: Bool {
+        didSet { UserDefaults.standard.set(isShuffle, forKey: "lx.isShuffle") }
+    }
+    @Published var repeatMode: RepeatMode {
+        didSet { UserDefaults.standard.set(repeatMode.rawValue, forKey: "lx.repeatMode") }
     }
 
     private let player: PlayerEngine
@@ -333,7 +339,8 @@ final class PlaybackCoordinator: ObservableObject {
         self.player = player
         self.sources = sources
         self.downloads = downloads
-        mode = PlaybackMode(rawValue: UserDefaults.standard.string(forKey: "lx.playbackMode") ?? "") ?? .sequential
+        isShuffle = UserDefaults.standard.bool(forKey: "lx.isShuffle")
+        repeatMode = RepeatMode(rawValue: UserDefaults.standard.string(forKey: "lx.repeatMode") ?? "") ?? .off
         player.onPlaybackFinished = { [weak self] in
             guard let self else { return }
             Task { @MainActor in await self.handleTrackEnded() }
@@ -388,15 +395,17 @@ final class PlaybackCoordinator: ObservableObject {
             await playCurrent()
             return
         }
-        switch mode {
-        case .sequential:
-            currentIndex = (currentIndex + 1) % queue.count
-        case .shuffle:
+        if isShuffle {
             var next = currentIndex
-            while next == currentIndex {
-                next = Int.random(in: 0..<queue.count)
-            }
+            while next == currentIndex { next = Int.random(in: 0..<queue.count) }
             currentIndex = next
+        } else if currentIndex + 1 < queue.count {
+            currentIndex += 1
+        } else if repeatMode == .all {
+            currentIndex = 0
+        } else {
+            // 已经是最后一首且不循环：停在当前
+            return
         }
         await playCurrent()
     }
@@ -407,15 +416,22 @@ final class PlaybackCoordinator: ObservableObject {
         isAutoAdvancing = true
         defer { isAutoAdvancing = false }
 
-        switch mode {
-        case .sequential:
-            guard currentIndex < queue.count - 1 else { return }
-            currentIndex += 1
-        case .shuffle:
+        if repeatMode == .one {
+            DebugLog.write("[AUTO] repeat one")
+            await playCurrent()
+            return
+        }
+        if isShuffle {
             guard queue.count > 1 else { return }
             var next = currentIndex
             while next == currentIndex { next = Int.random(in: 0..<queue.count) }
             currentIndex = next
+        } else if currentIndex + 1 < queue.count {
+            currentIndex += 1
+        } else if repeatMode == .all {
+            currentIndex = 0
+        } else {
+            return
         }
         DebugLog.write("[AUTO] next index=\(currentIndex)")
         await playCurrent()
@@ -427,20 +443,29 @@ final class PlaybackCoordinator: ObservableObject {
             await playCurrent()
             return
         }
-        if mode == .sequential {
-            currentIndex = (currentIndex - 1 + queue.count) % queue.count
-        } else {
+        if isShuffle {
             var previous = currentIndex
             while previous == currentIndex {
                 previous = Int.random(in: 0..<queue.count)
             }
             currentIndex = previous
+        } else {
+            currentIndex = (currentIndex - 1 + queue.count) % queue.count
         }
         await playCurrent()
     }
 
-    func toggleMode() {
-        mode = mode == .sequential ? .shuffle : .sequential
+    func toggleShuffle() {
+        isShuffle.toggle()
+    }
+
+    /// 循环按钮：不循环 → 列表循环 → 单曲循环 → 不循环
+    func cycleRepeatMode() {
+        switch repeatMode {
+        case .off: repeatMode = .all
+        case .all: repeatMode = .one
+        case .one: repeatMode = .off
+        }
     }
 
     func dismissError() { errorMessage = nil }
