@@ -3,7 +3,6 @@ import UIKit
 
 struct MiniPlayerBar: View {
     @EnvironmentObject private var player: PlayerEngine
-    @EnvironmentObject private var coordinator: PlaybackCoordinator
     let track: MusicTrack
     @Binding var showPlayer: Bool
 
@@ -34,21 +33,20 @@ struct MiniPlayerBar: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-
-                Button {
-                    Task { await coordinator.next() }
-                } label: {
-                    Image(systemName: "forward.fill")
-                        .font(.system(size: 18, weight: .medium))
-                        .frame(width: 40, height: 40)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
             }
             .padding(.horizontal, 12)
             .frame(height: AM.miniPlayerHeight)
         }
         .background(.bar)
+        // 保留原有播放进度指示，仅改为贴边细线
+        .overlay(alignment: .bottomLeading) {
+            GeometryReader { proxy in
+                Rectangle()
+                    .fill(AM.accent)
+                    .frame(width: max(0, proxy.size.width * player.progress), height: 1.5)
+            }
+            .frame(height: 1.5)
+        }
         .contentShape(Rectangle())
         .onTapGesture { showPlayer = true }
     }

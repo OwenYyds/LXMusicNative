@@ -157,10 +157,10 @@ KG → KW → TX → WY → MG
 
 ### 界面
 
-- 参照 Apple Music 逐步重构中（见 `docs/UI-PLAN.md`）
-- 五个 Tab：资料库、下载、音源、设置、搜索（搜索放在最后，与 Apple Music 一致）
+- 参照 Apple Music 逐步调整外观（见 `docs/UI-PLAN.md`，只改布局与外观，不改功能）
+- 五个 Tab 保持原样：搜索、歌单、下载、音源、设置
 - 全局主题色使用 Apple Music 红
-- Apple Music 风格迷你播放器：全宽、上方细分割线、封面 + 歌名 + 播放/暂停 + 下一首
+- Apple Music 风格迷你播放器：全宽、上方细分割线、封面 + 歌名 + 播放/暂停，底部保留进度细线
 - 全屏播放页 + 迷你播放条
 - App 桌面图标已自定义
 
