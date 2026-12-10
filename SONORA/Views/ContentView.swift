@@ -118,6 +118,10 @@ struct ContentView: View {
             }
             #endif
         }
+        .onChange(of: player.current?.id) { _, _ in
+            model.hasTrack = player.current != nil
+            if player.current == nil { model.isCollapsed = false }
+        }
         .task(id: player.current?.id) {
             // 提前把封面放进内存缓存，迷你播放器 → 播放页的转场才不会闪白
             guard let track = player.current else { return }
@@ -196,6 +200,7 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
+            ScrollViewReader { proxy in
             Form {
                 Section {
                     NavigationLink {
@@ -284,26 +289,21 @@ struct SettingsView: View {
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
                     SecureField("同步密码", text: $sync.password)
-                    HStack(spacing: 12) {
-                        Button {
-                            Task { await sync.pull(store: playlists) }
-                        } label: {
-                            Label("从服务器同步歌单", systemImage: "arrow.down.circle")
-                        }
-                        .disabled(sync.isSyncing || sync.serverURL.isEmpty || sync.password.isEmpty)
-
-                        Button {
-                            TipCenter.shared.confirm(
-                                "上传会用本机歌单覆盖服务器上的自定义歌单，确定继续？",
-                                confirmTitle: "覆盖上传"
-                            ) {
-                                Task { await sync.push(store: playlists) }
+                    Button {
+                        Task { await sync.startSync(store: playlists) }
+                    } label: {
+                        HStack(spacing: 8) {
+                            if sync.isSyncing {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Image(systemName: "arrow.triangle.2.circlepath")
                             }
-                        } label: {
-                            Label("上传本机歌单", systemImage: "arrow.up.circle")
+                            Text(sync.isSyncing ? "同步中…" : "开始同步")
                         }
-                        .disabled(sync.isSyncing || sync.serverURL.isEmpty || sync.password.isEmpty)
+                        .frame(maxWidth: .infinity)
                     }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(sync.isSyncing || sync.serverURL.isEmpty || sync.password.isEmpty)
                     if sync.isSyncing {
                         HStack(spacing: 8) {
                             ProgressView()
@@ -319,8 +319,9 @@ struct SettingsView: View {
                 } header: {
                     Text("LX 数据同步")
                 } footer: {
-                    Text("使用 LX Music 同步服务器（协议 v4）同步自定义歌单。拉取会替换本机自定义歌单；上传会用本机歌单覆盖服务器上的自定义歌单，请先拉取确认。")
+                    Text("使用 LX Music 同步服务器（协议 v4）同步自定义歌单。本机没有歌单时直接拉取远端；本机已有歌单时会与远端合并（同名单曲去重）后同步回服务器。")
                 }
+                .id("syncSection")
 
                 Section("关于") {
                     LabeledContent("名称", value: "SONORA")
@@ -343,15 +344,20 @@ struct SettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .task {
                 #if DEBUG
+                if ProcessInfo.processInfo.environment["LX_AUTO_SCROLL_SYNC"] == "1" {
+                    try? await Task.sleep(nanoseconds: 1_200_000_000)
+                    withAnimation { proxy.scrollTo("syncSection", anchor: .center) }
+                }
+                #endif
+            }
+            }
+            .task {
+                #if DEBUG
                 if let url = ProcessInfo.processInfo.environment["LX_AUTO_SYNC_URL"],
                    let password = ProcessInfo.processInfo.environment["LX_AUTO_SYNC_PASSWORD"] {
                     sync.serverURL = url
                     sync.password = password
-                    if ProcessInfo.processInfo.environment["LX_AUTO_SYNC"] == "push" {
-                        await sync.push(store: playlists)
-                    } else {
-                        await sync.pull(store: playlists)
-                    }
+                    await sync.startSync(store: playlists)
                 }
                 #endif
             }

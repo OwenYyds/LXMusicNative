@@ -38,6 +38,8 @@ final class BottomChromeModel: ObservableObject {
     @Published var scrollTopToken = UUID()
     /// 底部系统实测高度，供内容做安全区内缩
     @Published var chromeHeight: CGFloat = 136
+    /// 没有正在播放的歌曲时不收起（收起态中间是迷你播放器，空着会很难看）
+    @Published var hasTrack = false
 
     private var lastOffset: CGFloat = 0
     private var lastCollapseChange = Date.distantPast
@@ -61,6 +63,11 @@ final class BottomChromeModel: ObservableObject {
     func reportScrollOffset(_ offset: CGFloat) {
         let delta = offset - lastOffset
         lastOffset = offset
+
+        guard hasTrack else {
+            setCollapsed(false)
+            return
+        }
 
         if offset <= 6 {
             setCollapsed(false)

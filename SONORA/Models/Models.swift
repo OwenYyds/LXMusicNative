@@ -995,6 +995,86 @@ final class LXSyncManager: ObservableObject {
         await sync(store: store, mode: .push)
     }
 
+    /// 一键同步：本地为空直接拉取远端；本地有数据则合并后上传
+    func startSync(store: PlaylistStore) async {
+        guard !isSyncing else { return }
+        guard !password.isEmpty else {
+            errorMessage = "请填写同步服务器密码"
+            return
+        }
+        isSyncing = true
+        status = "连接同步服务器…"
+        defer { isSyncing = false }
+        do {
+            let pullClient = try LXSyncClient(
+                serverURL: serverURL,
+                password: password,
+                mode: .pull,
+                localData: localListData(store: store)
+            )
+            let remote = try await pullClient.run()
+
+            if store.playlists.isEmpty {
+                if let remote {
+                    applyRemote(remote, store: store)
+                    status = "已同步远端歌单（\(store.playlists.count) 个）"
+                } else {
+                    status = "服务器没有歌单数据，本机保持为空"
+                }
+                return
+            }
+
+            // 本地有数据：合并后推回服务器
+            let merged = merge(local: store.playlists, remote: remote)
+            store.replaceAll(merged)
+            let pushClient = try LXSyncClient(
+                serverURL: serverURL,
+                password: password,
+                mode: .push,
+                localData: localListData(store: store)
+            )
+            _ = try await pushClient.run()
+            status = "已合并本地与远端并同步（\(merged.count) 个歌单）"
+            DebugLog.write("[SYNC] merged playlists=\(merged.count)")
+        } catch {
+            status = ""
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// 合并规则：同 id 歌单合并歌曲（按歌曲 id 去重），本地优先；远端独有歌单追加
+    private func merge(local: [UserPlaylist], remote: [String: Any]?) -> [UserPlaylist] {
+        guard let remote else { return local }
+        let remotePlaylists = playlists(from: remote)
+        guard !remotePlaylists.isEmpty else { return local }
+
+        var result: [UserPlaylist] = []
+        var usedRemoteIDs = Set<String>()
+
+        for playlist in local {
+            guard let match = remotePlaylists.first(where: { $0.id == playlist.id || $0.name == playlist.name }) else {
+                result.append(playlist)
+                continue
+            }
+            usedRemoteIDs.insert(match.id)
+            var tracks = playlist.tracks
+            let existing = Set(tracks.map(\.id))
+            tracks.append(contentsOf: match.tracks.filter { !existing.contains($0.id) })
+            result.append(UserPlaylist(
+                id: playlist.id,
+                name: playlist.name.isEmpty ? match.name : playlist.name,
+                tracks: tracks,
+                createdAt: playlist.createdAt,
+                updatedAt: max(playlist.updatedAt, match.updatedAt)
+            ))
+        }
+
+        for playlist in remotePlaylists where !usedRemoteIDs.contains(playlist.id) {
+            result.append(playlist)
+        }
+        return result
+    }
+
     func dismissError() { errorMessage = nil }
 
     private func sync(store: PlaylistStore, mode: SyncMode) async {
@@ -1072,6 +1152,28 @@ final class LXSyncManager: ObservableObject {
             "loveList": love,
             "userList": userList,
         ]
+    }
+
+    private func playlists(from data: [String: Any]) -> [UserPlaylist] {
+        guard let userList = data["userList"] as? [[String: Any]] else { return [] }
+        return userList.compactMap { item in
+            guard let name = item["name"] as? String, !name.isEmpty,
+                  let list = item["list"] as? [[String: Any]] else { return nil }
+            let id = stringValue(item["id"])
+            let updatedAt: Date
+            if let time = item["locationUpdateTime"] as? NSNumber {
+                updatedAt = Date(timeIntervalSince1970: time.doubleValue / 1000)
+            } else {
+                updatedAt = Date()
+            }
+            return UserPlaylist(
+                id: id.isEmpty ? UUID().uuidString : id,
+                name: name,
+                tracks: list.compactMap { SavedTrack(remote: $0) },
+                createdAt: updatedAt,
+                updatedAt: updatedAt
+            )
+        }
     }
 
     private func applyRemote(_ data: [String: Any], store: PlaylistStore) {
