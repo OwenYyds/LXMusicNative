@@ -238,6 +238,9 @@ enum LibrarySongSort: String, CaseIterable, Identifiable {
 struct LibrarySongsView: View {
     let snapshot: LibrarySnapshot
     var title: String = "歌曲"
+    var headerArtwork: MusicTrack? = nil
+    /// 歌手详情页不显示搜索框与筛选菜单
+    var showsLibraryChrome: Bool = true
     @EnvironmentObject private var coordinator: PlaybackCoordinator
     @EnvironmentObject private var player: PlayerEngine
     @EnvironmentObject private var downloads: DownloadManager
@@ -302,6 +305,24 @@ struct LibrarySongsView: View {
                 ContentUnavailableView.search(text: query)
             } else {
                 List {
+                    if let artwork = headerArtwork {
+                        Section {
+                            HStack {
+                                Spacer()
+                                TrackCover(
+                                    track: artwork,
+                                    size: 140,
+                                    cornerRadius: 70
+                                )
+                                .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
+                                Spacer()
+                            }
+                            .padding(.vertical, 12)
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
+                        }
+                    }
+
                     Section {
                         AMPlayShuffleBar(
                             isEnabled: !filtered.isEmpty,
@@ -322,8 +343,11 @@ struct LibrarySongsView: View {
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.large)
-        .searchable(text: $query, prompt: "搜索歌曲、歌手、专辑")
-        .toolbar {
+        .applyIf(showsLibraryChrome) { view in
+            view.searchable(text: $query, prompt: "搜索歌曲、歌手、专辑")
+        }
+        .applyIf(showsLibraryChrome) { view in
+            view.toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
                     downloadedOnly.toggle()
@@ -344,6 +368,7 @@ struct LibrarySongsView: View {
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
+            }
             }
         }
         .task {
@@ -415,31 +440,7 @@ struct LibrarySongRow: View {
             }
 
             Menu {
-                Button {
-                    if isCurrent { player.toggle() } else { playItem() }
-                } label: {
-                    Label(
-                        isCurrent && player.isPlaying ? "暂停" : "播放",
-                        systemImage: isCurrent && player.isPlaying ? "pause.fill" : "play.fill"
-                    )
-                }
-
-                Button {
-                    Task { await downloads.download(track: item.track, source: sources) }
-                } label: {
-                    Label(item.isDownloaded ? "已下载" : "下载", systemImage: "arrow.down.circle")
-                }
-                .disabled(item.isDownloaded)
-
-                Button {
-                    trackForPlaylist = item.track
-                } label: {
-                    Label("添加到歌单", systemImage: "text.badge.plus")
-                }
-
-                Section {
-                    Text("\(item.track.platform.title) · \(item.track.interval)")
-                }
+                rowMenu
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 16, weight: .semibold))
@@ -461,8 +462,34 @@ struct LibrarySongRow: View {
                 playItem()
             }
         }
+        .contextMenu { rowMenu }
         .sheet(item: $trackForPlaylist) { track in
             AddToPlaylistView(track: track)
+        }
+    }
+
+    @ViewBuilder
+    private var rowMenu: some View {
+        Button {
+            if isCurrent { player.toggle() } else { playItem() }
+        } label: {
+            Label(
+                isCurrent && player.isPlaying ? "暂停" : "播放",
+                systemImage: isCurrent && player.isPlaying ? "pause.fill" : "play.fill"
+            )
+        }
+
+        Button {
+            Task { await downloads.download(track: item.track, source: sources) }
+        } label: {
+            Label(item.isDownloaded ? "已下载" : "下载", systemImage: "arrow.down.circle")
+        }
+        .disabled(item.isDownloaded)
+
+        Button {
+            trackForPlaylist = item.track
+        } label: {
+            Label("添加到歌单", systemImage: "text.badge.plus")
         }
     }
 
@@ -504,6 +531,7 @@ private func artistAvatar(_ songs: [LibraryTrack]) -> some View {
 struct LibraryArtistsView: View {
     let snapshot: LibrarySnapshot
     @State private var query = ""
+    @State private var openFirst = false
 
     private var filtered: [(name: String, songs: [LibraryTrack])] {
         guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return snapshot.artists }
@@ -520,7 +548,11 @@ struct LibraryArtistsView: View {
                 List {
                     ForEach(filtered, id: \.name) { artist in
                         NavigationLink {
-                            LibrarySongsView(snapshot: LibrarySnapshot(songs: artist.songs))
+                            LibrarySongsView(
+                                snapshot: LibrarySnapshot(songs: artist.songs),
+                                title: artist.name,
+                                headerArtwork: artist.songs.first?.track
+                            )
                         } label: {
                             HStack(spacing: 12) {
                                 artistAvatar(artist.songs)
@@ -547,6 +579,23 @@ struct LibraryArtistsView: View {
         }
         .navigationTitle("歌手")
         .searchable(text: $query, prompt: "搜索歌手")
+        .navigationDestination(isPresented: $openFirst) {
+            if let artist = filtered.first {
+                LibrarySongsView(
+                    snapshot: LibrarySnapshot(songs: artist.songs),
+                    title: artist.name,
+                    headerArtwork: artist.songs.first?.track,
+                    showsLibraryChrome: false
+                )
+            }
+        }
+        .task {
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["LX_AUTO_OPEN_ARTIST"] == "1" {
+                openFirst = true
+            }
+            #endif
+        }
     }
 }
 

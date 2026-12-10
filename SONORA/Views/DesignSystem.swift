@@ -129,3 +129,17 @@ struct AMPlayShuffleBar: View {
         .buttonStyle(.plain)
     }
 }
+
+// MARK: - 条件修饰符
+
+extension View {
+    /// 按条件应用修饰符，用于「同一个页面在不同入口下显示不同导航元素」
+    @ViewBuilder
+    func applyIf<T: View>(_ condition: Bool, transform: (Self) -> T) -> some View {
+        if condition {
+            transform(self)
+        } else {
+            self
+        }
+    }
+}
