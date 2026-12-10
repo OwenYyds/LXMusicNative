@@ -1113,7 +1113,7 @@ extension SearchService {
     }
 
     /// 一次搜索全部平台，按“音质 > 平台优先级 > 相关性”排序并去重。
-    func searchAll(keyword: String, page: Int, limit: Int = 20) async -> [MusicTrack] {
+    func searchAll(keyword: String, page: Int, limit: Int = 10, displayLimit: Int = 10) async -> [MusicTrack] {
         let platforms = MusicPlatform.searchable
         var merged: [MusicTrack] = []
 
@@ -1153,12 +1153,13 @@ extension SearchService {
             seen.insert(key)
             result.append(item.0)
         }
-        DebugLog.write("[SEARCH] all platforms merged=\(merged.count) kept=\(result.count)")
-        return result
+        let page1 = Array(result.prefix(displayLimit))
+        DebugLog.write("[SEARCH] all platforms merged=\(merged.count) kept=\(result.count) page=\(page1.count)")
+        return page1
     }
 
     /// 一次搜索全部平台的歌单
-    func searchPlaylistsAll(keyword: String, page: Int, limit: Int = 20) async -> [PlaylistResult] {
+    func searchPlaylistsAll(keyword: String, page: Int, limit: Int = 10, displayLimit: Int = 10) async -> [PlaylistResult] {
         let platforms: [MusicPlatform] = [.wy, .tx, .kg, .kw]
         var merged: [PlaylistResult] = []
         await withTaskGroup(of: [PlaylistResult].self) { group in
@@ -1191,7 +1192,7 @@ extension SearchService {
     }
 
     /// 一次搜索全部平台的歌手
-    func searchArtistsAll(keyword: String, page: Int, limit: Int = 20) async -> [ArtistResult] {
+    func searchArtistsAll(keyword: String, page: Int, limit: Int = 10, displayLimit: Int = 10) async -> [ArtistResult] {
         let platforms: [MusicPlatform] = [.wy, .kg, .kw]
         var merged: [ArtistResult] = []
         await withTaskGroup(of: [ArtistResult].self) { group in
@@ -1222,6 +1223,8 @@ extension SearchService {
                 seen.insert(key)
                 return true
             }
+            .prefix(displayLimit)
+            .map { $0 }
     }
 
     /// 名称相关性：完全一致 > 前缀 > 包含 > 其它

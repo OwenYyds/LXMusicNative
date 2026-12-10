@@ -73,6 +73,24 @@ struct LibrarySnapshot {
     }
 }
 
+// MARK: - 模糊匹配
+
+enum LibrarySearch {
+    /// 关键词按空格拆词，所有词都要出现在候选字段里（不区分大小写）
+    static func matches(_ query: String, fields: [String]) -> Bool {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return true }
+        let haystack = fields.joined(separator: " ").lowercased()
+        let tokens = trimmed
+            .lowercased()
+            .split(whereSeparator: { $0 == " " || $0 == "\u{3000}" })
+            .map(String.init)
+        if tokens.isEmpty { return true }
+        if haystack.contains(trimmed.lowercased()) { return true }
+        return tokens.allSatisfy { haystack.contains($0) }
+    }
+}
+
 // MARK: - 媒体库首页
 
 enum LibraryPage: Hashable {
@@ -207,6 +225,14 @@ struct LibrarySongsView: View {
     @EnvironmentObject private var coordinator: PlaybackCoordinator
     @EnvironmentObject private var player: PlayerEngine
     @EnvironmentObject private var downloads: DownloadManager
+    @State private var query = ""
+
+    private var filtered: [LibraryTrack] {
+        guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return snapshot.songs }
+        return snapshot.songs.filter {
+            LibrarySearch.matches(query, fields: [$0.track.name, $0.track.singer, $0.track.albumName])
+        }
+    }
 
     var body: some View {
         Group {
@@ -216,10 +242,12 @@ struct LibrarySongsView: View {
                     systemImage: "music.note",
                     description: Text("在搜索结果里添加到歌单或下载后，会出现在这里")
                 )
+            } else if filtered.isEmpty {
+                ContentUnavailableView.search(text: query)
             } else {
                 List {
-                    ForEach(snapshot.songs) { item in
-                        LibrarySongRow(item: item, queue: snapshot.songs.map(\.track))
+                    ForEach(filtered) { item in
+                        LibrarySongRow(item: item, queue: filtered.map(\.track))
                     }
                 }
                 .listStyle(.plain)
@@ -227,6 +255,7 @@ struct LibrarySongsView: View {
         }
         .navigationTitle("歌曲")
         .navigationBarTitleDisplayMode(.large)
+        .searchable(text: $query, prompt: "搜索歌曲、歌手、专辑")
     }
 }
 
@@ -295,14 +324,22 @@ struct LibrarySongRow: View {
 
 struct LibraryArtistsView: View {
     let snapshot: LibrarySnapshot
+    @State private var query = ""
+
+    private var filtered: [(name: String, songs: [LibraryTrack])] {
+        guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return snapshot.artists }
+        return snapshot.artists.filter { LibrarySearch.matches(query, fields: [$0.name]) }
+    }
 
     var body: some View {
         Group {
             if snapshot.artists.isEmpty {
                 ContentUnavailableView("还没有歌手", systemImage: "music.mic")
+            } else if filtered.isEmpty {
+                ContentUnavailableView.search(text: query)
             } else {
                 List {
-                    ForEach(snapshot.artists, id: \.name) { artist in
+                    ForEach(filtered, id: \.name) { artist in
                         NavigationLink {
                             LibrarySongsView(snapshot: LibrarySnapshot(songs: artist.songs))
                         } label: {
@@ -336,6 +373,7 @@ struct LibraryArtistsView: View {
             }
         }
         .navigationTitle("歌手")
+        .searchable(text: $query, prompt: "搜索歌手")
     }
 }
 
@@ -343,14 +381,22 @@ struct LibraryArtistsView: View {
 
 struct LibraryAlbumsView: View {
     let snapshot: LibrarySnapshot
+    @State private var query = ""
+
+    private var filtered: [(name: String, artist: String, songs: [LibraryTrack])] {
+        guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return snapshot.albums }
+        return snapshot.albums.filter { LibrarySearch.matches(query, fields: [$0.name, $0.artist]) }
+    }
 
     var body: some View {
         Group {
             if snapshot.albums.isEmpty {
                 ContentUnavailableView("还没有专辑", systemImage: "square.stack")
+            } else if filtered.isEmpty {
+                ContentUnavailableView.search(text: query)
             } else {
                 List {
-                    ForEach(snapshot.albums, id: \.name) { album in
+                    ForEach(filtered, id: \.name) { album in
                         NavigationLink {
                             LibrarySongsView(snapshot: LibrarySnapshot(songs: album.songs))
                         } label: {
@@ -379,5 +425,6 @@ struct LibraryAlbumsView: View {
             }
         }
         .navigationTitle("专辑")
+        .searchable(text: $query, prompt: "搜索专辑、歌手")
     }
 }

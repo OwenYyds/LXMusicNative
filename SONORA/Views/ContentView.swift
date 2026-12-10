@@ -327,6 +327,14 @@ struct DownloadsView: View {
     @EnvironmentObject private var downloads: DownloadManager
     @EnvironmentObject private var player: PlayerEngine
     @EnvironmentObject private var coordinator: PlaybackCoordinator
+    @State private var query = ""
+
+    private var filteredRecords: [DownloadRecord] {
+        guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return downloads.records }
+        return downloads.records.filter {
+            LibrarySearch.matches(query, fields: [$0.name, $0.singer, $0.quality])
+        }
+    }
 
     var body: some View {
         Group {
@@ -336,9 +344,11 @@ struct DownloadsView: View {
                     systemImage: "arrow.down.circle",
                     description: Text("在搜索结果或播放页点下载，离线也能听")
                 )
+            } else if filteredRecords.isEmpty {
+                ContentUnavailableView.search(text: query)
             } else {
                 List {
-                    ForEach(downloads.records) { record in
+                    ForEach(filteredRecords) { record in
                         row(record)
                     }
                     .onDelete(perform: downloads.remove)
@@ -347,6 +357,7 @@ struct DownloadsView: View {
             }
         }
         .navigationTitle("已下载")
+        .searchable(text: $query, prompt: "搜索已下载歌曲")
         .onChange(of: downloads.errorMessage) { _, value in
             if let value, !value.isEmpty {
                 TipCenter.shared.error(value)
@@ -413,6 +424,17 @@ struct PlaylistsView: View {
     @EnvironmentObject private var coordinator: PlaybackCoordinator
     @State private var showCreate = false
     @State private var newName = ""
+    @State private var query = ""
+
+    private var filteredPlaylists: [UserPlaylist] {
+        guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return store.playlists }
+        return store.playlists.filter { playlist in
+            if LibrarySearch.matches(query, fields: [playlist.name]) { return true }
+            return playlist.tracks.contains {
+                LibrarySearch.matches(query, fields: [$0.musicTrack.name, $0.musicTrack.singer])
+            }
+        }
+    }
 
     var body: some View {
         Group {
@@ -422,9 +444,11 @@ struct PlaylistsView: View {
                     systemImage: "music.note.list",
                     description: Text("点右上角 + 新建，再从搜索结果添加歌曲")
                 )
+            } else if filteredPlaylists.isEmpty {
+                ContentUnavailableView.search(text: query)
             } else {
                 List {
-                    ForEach(store.playlists) { playlist in
+                    ForEach(filteredPlaylists) { playlist in
                         NavigationLink {
                             PlaylistDetailView(playlistID: playlist.id)
                         } label: {
@@ -437,6 +461,7 @@ struct PlaylistsView: View {
             }
         }
         .navigationTitle("播放列表")
+        .searchable(text: $query, prompt: "搜索播放列表、歌曲")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {

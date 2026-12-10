@@ -432,19 +432,34 @@ struct SearchView: View {
             case .songs:
                 let items = await SearchService.shared.searchAll(keyword: text, page: page)
                 guard searchToken == token else { return }
-                if reset { results = items } else { results.append(contentsOf: items) }
+                if reset {
+                    results = items
+                } else {
+                    let existing = Set(results.map(\.id))
+                    results.append(contentsOf: items.filter { !existing.contains($0.id) })
+                }
                 hasMore = !items.isEmpty
                 let snapshot = results
                 Task { await enrichCovers(snapshot, token: token) }
             case .playlists:
                 let items = await SearchService.shared.searchPlaylistsAll(keyword: text, page: page)
                 guard searchToken == token else { return }
-                if reset { playlistResults = items } else { playlistResults.append(contentsOf: items) }
+                if reset {
+                    playlistResults = items
+                } else {
+                    let existing = Set(playlistResults.map(\.id))
+                    playlistResults.append(contentsOf: items.filter { !existing.contains($0.id) })
+                }
                 hasMore = !items.isEmpty
             case .artists:
                 let items = await SearchService.shared.searchArtistsAll(keyword: text, page: page)
                 guard searchToken == token else { return }
-                if reset { artistResults = items } else { artistResults.append(contentsOf: items) }
+                if reset {
+                    artistResults = items
+                } else {
+                    let existing = Set(artistResults.map(\.id))
+                    artistResults.append(contentsOf: items.filter { !existing.contains($0.id) })
+                }
                 hasMore = !items.isEmpty
             }
         }
@@ -465,17 +480,20 @@ struct SearchView: View {
         case .songs:
             let items = await SearchService.shared.searchAll(keyword: text, page: page)
             guard searchToken == token, scope == requestedScope else { return }
-            results.append(contentsOf: items)
+            let existing = Set(results.map(\.id))
+            results.append(contentsOf: items.filter { !existing.contains($0.id) })
             hasMore = !items.isEmpty
         case .playlists:
             let items = await SearchService.shared.searchPlaylistsAll(keyword: text, page: page)
             guard searchToken == token, scope == requestedScope else { return }
-            playlistResults.append(contentsOf: items)
+            let existingPlaylists = Set(playlistResults.map(\.id))
+            playlistResults.append(contentsOf: items.filter { !existingPlaylists.contains($0.id) })
             hasMore = !items.isEmpty
         case .artists:
             let items = await SearchService.shared.searchArtistsAll(keyword: text, page: page)
             guard searchToken == token, scope == requestedScope else { return }
-            artistResults.append(contentsOf: items)
+            let existingArtists = Set(artistResults.map(\.id))
+            artistResults.append(contentsOf: items.filter { !existingArtists.contains($0.id) })
             hasMore = !items.isEmpty
         }
     }
