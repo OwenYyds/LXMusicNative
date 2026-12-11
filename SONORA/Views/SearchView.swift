@@ -236,6 +236,7 @@ struct SearchView: View {
         }
         .listStyle(.plain)
         .trackBottomChrome(chrome)
+        .bottomChromeInset(chrome)
 
         .onChange(of: chrome.scrollTopToken) { _, _ in
             guard let anchor = topAnchorID else { return }
@@ -243,6 +244,14 @@ struct SearchView: View {
         }
         .task {
             #if DEBUG
+            if ProcessInfo.processInfo.environment["LX_AUTO_SCROLL_BOTTOM"] == "1" {
+                try? await Task.sleep(nanoseconds: 6_000_000_000)
+                if let last = results.last {
+                    withAnimation(.easeInOut(duration: 0.6)) {
+                        proxy.scrollTo(last.id, anchor: .bottom)
+                    }
+                }
+            }
             if ProcessInfo.processInfo.environment["LX_AUTO_SCROLL_DOWN"] == "1" {
                 try? await Task.sleep(nanoseconds: 6_000_000_000)
                 if results.count > 5 {

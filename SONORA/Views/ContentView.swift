@@ -172,9 +172,6 @@ extension ContentView {
             }
         }
         .environmentObject(model)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            Color.clear.frame(height: model.chromeHeight)
-        }
     }
 }
 
@@ -360,6 +357,7 @@ struct SettingsView: View {
             }
 
             .trackBottomChrome(chrome)
+            .bottomChromeInset(chrome)
             .navigationTitle("设置")
             .navigationBarTitleDisplayMode(.inline)
             .task {
@@ -445,6 +443,7 @@ struct DownloadsView: View {
                 }
                 .listStyle(.plain)
                 .trackBottomChrome(chrome)
+            .bottomChromeInset(chrome)
             }
         }
         .navigationTitle("已下载")
@@ -608,6 +607,7 @@ struct PlaylistsView: View {
                 }
                 .listStyle(.plain)
                 .trackBottomChrome(chrome)
+            .bottomChromeInset(chrome)
             }
         }
         .navigationTitle("播放列表")
@@ -719,6 +719,7 @@ struct PlaylistDetailView: View {
                 }
                 .listStyle(.plain)
                 .trackBottomChrome(chrome)
+            .bottomChromeInset(chrome)
             } else {
                 ContentUnavailableView(
                     "歌单还是空的",

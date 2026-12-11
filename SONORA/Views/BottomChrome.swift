@@ -108,6 +108,19 @@ extension View {
     func trackBottomChrome(_ model: BottomChromeModel) -> some View {
         modifier(ScrollOffsetReporter(model: model))
     }
+
+    /// 给滚动内容留出底部系统的高度，避免最后一行被遮挡
+    func bottomChromeInset(_ model: BottomChromeModel) -> some View {
+        modifier(BottomChromeInset(model: model))
+    }
+}
+
+struct BottomChromeInset: ViewModifier {
+    @ObservedObject var model: BottomChromeModel
+
+    func body(content: Content) -> some View {
+        content.contentMargins(.bottom, model.chromeHeight + 12, for: .scrollContent)
+    }
 }
 
 // MARK: - 底部系统
