@@ -248,6 +248,7 @@ struct DownloadHistoryEntry: Codable, Identifiable, Equatable {
     var trackID: String
     var name: String
     var singer: String
+    var albumName: String?
     var success: Bool
     var message: String?
     var date: Date
@@ -377,8 +378,20 @@ final class DownloadManager: ObservableObject {
             errorMessage = "请先在「音源」页加载音源"
             return
         }
-        guard !records.contains(where: { $0.id == track.id }) else {
-            errorMessage = "这首已经下载过了"
+        if records.contains(where: { Self.isSameSong(track, name: $0.name, singer: $0.singer, album: $0.albumName) }) {
+            errorMessage = "《\(track.name)》已经下载过了"
+            return
+        }
+        if history.contains(where: {
+            // 老记录没有专辑字段时用当前歌曲的专辑兜底，保证仍能判定为同一首
+            $0.success && Self.isSameSong(
+                track,
+                name: $0.name,
+                singer: $0.singer,
+                album: $0.albumName ?? track.albumName
+            )
+        }) {
+            errorMessage = "《\(track.name)》已经下载过了"
             return
         }
         guard currentTrack?.id != track.id, !pending.contains(where: { $0.id == track.id }) else { return }
@@ -551,6 +564,7 @@ final class DownloadManager: ObservableObject {
             trackID: track.id,
             name: track.name,
             singer: track.singer,
+            albumName: track.albumName,
             success: success,
             message: message,
             date: Date()
@@ -579,6 +593,18 @@ final class DownloadManager: ObservableObject {
         save()
     }
 
+    func remove(ids: Set<String>) {
+        for record in records where ids.contains(record.id) {
+            remove(record)
+        }
+    }
+
+    func removeAll() {
+        for record in records {
+            remove(record)
+        }
+    }
+
     func remove(at offsets: IndexSet) {
         let targets = offsets.compactMap { records.indices.contains($0) ? records[$0] : nil }
         targets.forEach { remove($0) }
@@ -595,6 +621,17 @@ final class DownloadManager: ObservableObject {
     private func save() {
         guard let data = try? JSONEncoder().encode(records) else { return }
         try? data.write(to: metadataURL, options: [.atomic])
+    }
+
+    /// 同一首歌：歌名 + 歌手 + 专辑都一致（不同人翻唱 / 不同专辑不算同一首）
+    static func isSameSong(_ track: MusicTrack, name: String, singer: String, album: String) -> Bool {
+        func norm(_ text: String) -> String {
+            let allowed = CharacterSet.alphanumerics
+            return String(text.lowercased().unicodeScalars.filter { allowed.contains($0) })
+        }
+        return norm(track.name) == norm(name)
+            && norm(track.singer) == norm(singer)
+            && norm(track.albumName) == norm(album)
     }
 
     /// 用时长 × 码率粗略估算文件大小，给没有 Content-Length 的下载做进度用

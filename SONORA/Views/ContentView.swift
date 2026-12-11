@@ -421,6 +421,10 @@ struct DownloadManagerView: View {
     @EnvironmentObject private var player: PlayerEngine
     @EnvironmentObject private var coordinator: PlaybackCoordinator
 
+    @State private var isSelecting = false
+    @State private var selectedIDs: Set<String> = []
+    @State private var showDeleteAllConfirm = false
+
     private var hasActive: Bool {
         downloads.currentTrack != nil || !downloads.pending.isEmpty
     }
@@ -491,23 +495,58 @@ struct DownloadManagerView: View {
                         .foregroundStyle(.secondary)
                 } else {
                     ForEach(downloads.records) { record in
-                        Button {
-                            play(record)
-                        } label: {
-                            recordRow(record)
-                        }
-                        .buttonStyle(.plain)
-                        .swipeActions(edge: .trailing) {
-                            Button(role: .destructive) {
-                                downloads.remove(record)
+                        if isSelecting {
+                            Button {
+                                toggleSelection(record.id)
                             } label: {
-                                Label("删除", systemImage: "trash")
+                                HStack(spacing: 10) {
+                                    Image(systemName: selectedIDs.contains(record.id) ? "checkmark.circle.fill" : "circle")
+                                        .font(.system(size: 20))
+                                        .foregroundStyle(selectedIDs.contains(record.id) ? AM.accent : Color.secondary.opacity(0.5))
+                                    recordRow(record)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        } else {
+                            Button {
+                                play(record)
+                            } label: {
+                                recordRow(record)
+                            }
+                            .buttonStyle(.plain)
+                            .swipeActions(edge: .trailing) {
+                                Button(role: .destructive) {
+                                    downloads.remove(record)
+                                } label: {
+                                    Label("删除", systemImage: "trash")
+                                }
                             }
                         }
                     }
                 }
             } header: {
-                Text("已下载（\(downloads.records.count)）")
+                HStack {
+                    Text("已下载（\(downloads.records.count)）")
+                    Spacer()
+                    if !downloads.records.isEmpty {
+                        if isSelecting {
+                            Button(selectedIDs.count == downloads.records.count ? "取消全选" : "全选") {
+                                if selectedIDs.count == downloads.records.count {
+                                    selectedIDs.removeAll()
+                                } else {
+                                    selectedIDs = Set(downloads.records.map(\.id))
+                                }
+                            }
+                            .font(.caption)
+                            .textCase(nil)
+                        } else {
+                            Button("删除全部") { showDeleteAllConfirm = true }
+                                .font(.caption)
+                                .textCase(nil)
+                                .foregroundStyle(.red)
+                        }
+                    }
+                }
             }
 
             Section {
@@ -552,6 +591,114 @@ struct DownloadManagerView: View {
         .bottomChromeInset(chrome.chromeHeight)
         .navigationTitle("下载管理")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                if !downloads.records.isEmpty {
+                    Button(isSelecting ? "完成" : "选择") {
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            isSelecting.toggle()
+                            if !isSelecting { selectedIDs.removeAll() }
+                        }
+                    }
+                }
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if isSelecting, !selectedIDs.isEmpty {
+                Button(role: .destructive) {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        downloads.remove(ids: selectedIDs)
+                        selectedIDs.removeAll()
+                        isSelecting = false
+                    }
+                    TipCenter.shared.show("已删除所选歌曲", symbol: "trash", tint: .red)
+                } label: {
+                    Text("删除所选（\(selectedIDs.count)）")
+                        .font(.system(size: 16, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 50)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.red)
+                .padding(.horizontal, 16)
+                .padding(.bottom, chrome.chromeHeight + 8)
+            }
+        }
+        .overlay {
+            if showDeleteAllConfirm {
+                deleteAllConfirm
+            }
+        }
+        .task {
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["LX_AUTO_DM_CONFIRM"] == "1" {
+                try? await Task.sleep(nanoseconds: 1_200_000_000)
+                showDeleteAllConfirm = true
+            }
+            if ProcessInfo.processInfo.environment["LX_AUTO_DM_SELECT"] == "1" {
+                try? await Task.sleep(nanoseconds: 1_200_000_000)
+                isSelecting = true
+                selectedIDs = Set(downloads.records.prefix(2).map(\.id))
+            }
+            #endif
+        }
+    }
+
+    /// 居中偏上的确认框
+    private var deleteAllConfirm: some View {
+        ZStack {
+            Color.black.opacity(0.25)
+                .ignoresSafeArea()
+                .onTapGesture { withAnimation(.easeInOut(duration: 0.15)) { showDeleteAllConfirm = false } }
+
+            VStack(spacing: 14) {
+                Image(systemName: "trash")
+                    .font(.system(size: 26, weight: .medium))
+                    .foregroundStyle(.red)
+                Text("删除全部下载？")
+                    .font(.system(size: 17, weight: .semibold))
+                Text("将删除 \(downloads.records.count) 首已下载歌曲，文件会一并清除，操作不可撤销。")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                HStack(spacing: 12) {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.15)) { showDeleteAllConfirm = false }
+                    } label: {
+                        Text("取消")
+                            .font(.system(size: 15, weight: .medium))
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 42)
+                    }
+                    .buttonStyle(.bordered)
+
+                    Button(role: .destructive) {
+                        withAnimation(.easeInOut(duration: 0.15)) { showDeleteAllConfirm = false }
+                        downloads.removeAll()
+                        selectedIDs.removeAll()
+                        isSelecting = false
+                        TipCenter.shared.show("已删除全部下载", symbol: "trash", tint: .red)
+                    } label: {
+                        Text("确认删除")
+                            .font(.system(size: 15, weight: .semibold))
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 42)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.red)
+                }
+            }
+            .padding(20)
+            .frame(maxWidth: 300)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .shadow(color: .black.opacity(0.18), radius: 20, y: 8)
+            .offset(y: -70)
+        }
+        .transition(.opacity)
+    }
+
+    private func toggleSelection(_ id: String) {
+        if selectedIDs.contains(id) { selectedIDs.remove(id) } else { selectedIDs.insert(id) }
     }
 
     private func recordRow(_ record: DownloadRecord) -> some View {
