@@ -122,6 +122,13 @@ struct ContentView: View {
                     }
                 }
             }
+            if ProcessInfo.processInfo.environment["LX_AUTO_SHARE_PROBE"] == "1" {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                for record in downloads.records.prefix(3) {
+                    let name = downloads.shareURL(for: record.musicTrack)?.lastPathComponent ?? "nil"
+                    DebugLog.write("[SHARE] \(record.name) -> \(name)")
+                }
+            }
             if ProcessInfo.processInfo.environment["LX_AUTO_PLAY_PLAYLIST"] == "1" {
                 try? await Task.sleep(nanoseconds: 2_500_000_000)
                 if let playlist = playlists.playlists.first {

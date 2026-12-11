@@ -384,13 +384,46 @@ final class DownloadManager: ObservableObject {
         directory.appendingPathComponent(record.fileName)
     }
 
-    /// 已下载歌曲的本地文件，用于分享
+    /// 已下载歌曲的分享文件：复制到临时目录并改成「歌曲 - 歌手」的文件名
     func shareURL(for track: MusicTrack) -> URL? {
         guard let record = records.first(where: {
             $0.id == track.id || ($0.platform == track.platform && $0.songmid == track.songmid)
         }) else { return nil }
-        let url = fileURL(record)
-        return fileManager.fileExists(atPath: url.path) ? url : nil
+        let source = fileURL(record)
+        guard fileManager.fileExists(atPath: source.path) else { return nil }
+
+        let ext = source.pathExtension.isEmpty ? "mp3" : source.pathExtension
+        let directory = fileManager.temporaryDirectory.appendingPathComponent("SONORA-Share", isDirectory: true)
+        try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+
+        // 顺手清理过期的临时分享文件，避免堆积
+        if let files = try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil),
+           files.count > 20 {
+            files.forEach { try? fileManager.removeItem(at: $0) }
+        }
+
+        let base = Self.shareFileName(name: record.name, singer: record.singer)
+        let destination = directory.appendingPathComponent("\(base).\(ext)")
+        try? fileManager.removeItem(at: destination)
+        do {
+            try fileManager.copyItem(at: source, to: destination)
+            return destination
+        } catch {
+            DebugLog.write("[SHARE] copy failed \(error.localizedDescription)")
+            return source
+        }
+    }
+
+    /// 「歌曲 - 歌手」：去掉文件名非法字符并限制长度
+    static func shareFileName(name: String, singer: String) -> String {
+        var raw = singer.isEmpty ? name : "\(name) - \(singer)"
+        let invalid = CharacterSet(charactersIn: "/\\:*?\"<>|\n\r\t")
+        raw = raw.components(separatedBy: invalid).joined(separator: " ")
+        raw = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        while raw.contains("  ") { raw = raw.replacingOccurrences(of: "  ", with: " ") }
+        if raw.isEmpty { raw = "歌曲" }
+        if raw.count > 80 { raw = String(raw.prefix(80)) }
+        return raw
     }
 
     func coverURL(_ record: DownloadRecord) -> URL? {
