@@ -420,7 +420,7 @@ struct LibrarySongsView: View {
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.large)
         .applyIf(showsLibraryChrome) { view in
-            view.searchable(text: $query, prompt: "搜索歌曲、歌手、专辑")
+            view.searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索歌曲、歌手、专辑")
         }
         .applyIf(showsLibraryChrome) { view in
             view.toolbar {
@@ -689,7 +689,7 @@ struct LibraryArtistsView: View {
             }
         }
         .navigationTitle("歌手")
-        .searchable(text: $query, prompt: "搜索歌手")
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索歌手")
         .navigationDestination(isPresented: $openFirst) {
             if let artist = filtered.first {
                 LibrarySongsView(
@@ -761,6 +761,6 @@ struct LibraryAlbumsView: View {
             }
         }
         .navigationTitle("专辑")
-        .searchable(text: $query, prompt: "搜索专辑、歌手")
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索专辑、歌手")
     }
 }

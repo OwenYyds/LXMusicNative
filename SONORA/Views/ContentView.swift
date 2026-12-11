@@ -448,7 +448,7 @@ struct DownloadsView: View {
             }
         }
         .navigationTitle("已下载")
-        .searchable(text: $query, prompt: "搜索已下载歌曲")
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索已下载歌曲")
         .sheet(item: $trackForPlaylist) { track in
             AddToPlaylistView(track: track)
         }
@@ -611,7 +611,7 @@ struct PlaylistsView: View {
             }
         }
         .navigationTitle("播放列表")
-        .searchable(text: $query, prompt: "搜索播放列表、歌曲")
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索播放列表、歌曲")
         .navigationDestination(isPresented: $openFirst) {
             if let first = store.playlists.first {
                 PlaylistDetailView(playlistID: first.id)
