@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import CoreImage
 import MediaPlayer
 import AVKit
 
@@ -110,6 +111,8 @@ struct PlayerView: View {
     /// 展开动画期间先显示封面，保证与迷你播放器封面的视觉连续
     @State private var revealLyrics = false
     @State private var backgroundImage: UIImage?
+    /// 预先算好的模糊背景（40x40 小图放大），比实时 .blur(radius:55) 便宜很多
+    @State private var blurredBackground: UIImage?
     @StateObject private var lyrics = LyricsController()
     @Environment(\.colorScheme) private var colorScheme
 
@@ -129,7 +132,7 @@ struct PlayerView: View {
                 Spacer(minLength: 12)
 
                 Group {
-                    if showQueue {
+                    if showQueue, isPresented {
                         queueSection
                             .frame(height: Self.middleAreaHeight)
                             .padding(.horizontal, 16)
@@ -208,6 +211,7 @@ struct PlayerView: View {
                 return
             }
             backgroundImage = await CoverService.shared.image(for: track)
+            blurredBackground = await Self.makeBlurredBackground(from: backgroundImage)
             await lyrics.load(track: track, source: sources)
             // 默认：有歌词显示歌词，没有歌词显示封面
             withAnimation(.easeInOut(duration: 0.2)) {
@@ -236,6 +240,30 @@ struct PlayerView: View {
         }
     }
 
+    /// 把封面缩到很小再模糊，结果作为静态背景图，避免每帧做高斯模糊
+    private static func makeBlurredBackground(from image: UIImage?) async -> UIImage? {
+        guard let image else { return nil }
+        return await Task.detached(priority: .userInitiated) { () -> UIImage? in
+            let side: CGFloat = 40
+            let format = UIGraphicsImageRendererFormat.default()
+            format.opaque = true
+            let renderer = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format)
+            let small = renderer.image { context in
+                UIColor.black.setFill()
+                context.fill(CGRect(x: 0, y: 0, width: side, height: side))
+                image.draw(in: CGRect(x: 0, y: 0, width: side, height: side))
+            }
+            guard let ciImage = CIImage(image: small) else { return nil }
+            // clampedToExtent 防止高斯模糊在边缘产生透明渐变
+            let blurred = ciImage.clampedToExtent()
+                .applyingGaussianBlur(sigma: 9)
+                .cropped(to: ciImage.extent)
+            let context = CIContext(options: [.useSoftwareRenderer: false])
+            guard let cgImage = context.createCGImage(blurred, from: blurred.extent) else { return nil }
+            return UIImage(cgImage: cgImage)
+        }.value
+    }
+
     // MARK: - 背景
 
     /// 深色模式用黑色压暗，浅色模式用白色提亮，保证文字在两种外观下都可读
@@ -245,11 +273,11 @@ struct PlayerView: View {
 
     private var background: some View {
         ZStack {
-            if let image = backgroundImage {
+            if let image = blurredBackground {
                 Image(uiImage: image)
                     .resizable()
+                    .interpolation(.medium)
                     .scaledToFill()
-                    .blur(radius: 55, opaque: true)
             } else {
                 LinearGradient(
                     colors: [AM.accent.opacity(0.55), Color.black],
@@ -439,7 +467,7 @@ struct PlayerView: View {
 
     private var contentArea: some View {
         Group {
-            if showLyrics && revealLyrics {
+            if isPresented, showLyrics, revealLyrics {
                 LyricsPanel(
                     lyrics: lyrics,
                     track: player.current,
@@ -466,7 +494,7 @@ struct PlayerView: View {
                         )
                     }
                 }
-                .shadow(color: .black.opacity(0.45), radius: 26, y: 16)
+                .shadow(color: .black.opacity(0.35), radius: 16, y: 10)
             }
         }
         .frame(maxWidth: .infinity)
@@ -727,6 +755,15 @@ final class CoverImageStore {
         cache.setObject(image, forKey: url as NSURL)
     }
 
+    private var localCache: [String: UIImage] = [:]
+
+    func localImage(at path: String) -> UIImage? {
+        if let cached = localCache[path] { return cached }
+        guard let image = UIImage(contentsOfFile: path) else { return nil }
+        localCache[path] = image
+        return image
+    }
+
     func load(_ url: URL) async -> UIImage? {
         if let cached = cached(url) { return cached }
         var request = URLRequest(url: url)
@@ -758,7 +795,8 @@ struct TrackCover: View {
 
     var body: some View {
         Group {
-            if let local = track.localCoverURL, let image = UIImage(contentsOfFile: local.path) {
+            if let local = track.localCoverURL,
+               let image = CoverImageStore.shared.localImage(at: local.path) {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFill()
@@ -881,18 +919,7 @@ struct LyricsPanel: View {
                 }
                 .padding(.horizontal, 4)
             }
-            .mask(
-                LinearGradient(
-                    stops: [
-                        .init(color: .clear, location: 0),
-                        .init(color: .black, location: 0.16),
-                        .init(color: .black, location: 0.84),
-                        .init(color: .clear, location: 1),
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            )
+
             .onChange(of: lyrics.currentIndex) { _, index in
                 guard index >= 0, !isUserScrolling else { return }
                 withAnimation(.easeInOut(duration: 0.35)) {

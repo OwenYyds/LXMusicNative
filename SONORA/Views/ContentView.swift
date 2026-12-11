@@ -357,7 +357,7 @@ struct SettingsView: View {
             }
 
             .trackBottomChrome(chrome)
-            .bottomChromeInset(chrome)
+            .bottomChromeInset(chrome.chromeHeight)
             .navigationTitle("设置")
             .navigationBarTitleDisplayMode(.inline)
             .task {
@@ -443,7 +443,7 @@ struct DownloadsView: View {
                 }
                 .listStyle(.plain)
                 .trackBottomChrome(chrome)
-            .bottomChromeInset(chrome)
+            .bottomChromeInset(chrome.chromeHeight)
             }
         }
         .navigationTitle("已下载")
@@ -607,7 +607,7 @@ struct PlaylistsView: View {
                 }
                 .listStyle(.plain)
                 .trackBottomChrome(chrome)
-            .bottomChromeInset(chrome)
+            .bottomChromeInset(chrome.chromeHeight)
             }
         }
         .navigationTitle("播放列表")
@@ -719,7 +719,7 @@ struct PlaylistDetailView: View {
                 }
                 .listStyle(.plain)
                 .trackBottomChrome(chrome)
-            .bottomChromeInset(chrome)
+            .bottomChromeInset(chrome.chromeHeight)
             } else {
                 ContentUnavailableView(
                     "歌单还是空的",

@@ -157,16 +157,32 @@ enum LibraryPage: Hashable {
     case recent
 }
 
+@MainActor
+final class LibrarySnapshotCache {
+    private var key = ""
+    private var value = LibrarySnapshot(songs: [])
+
+    func snapshot(playlists: [UserPlaylist], downloads: [DownloadRecord]) -> LibrarySnapshot {
+        let newKey = playlists.map { "\($0.id):\($0.tracks.count)" }.joined(separator: ",")
+            + "|" + downloads.map(\.id).joined(separator: ",")
+        if newKey == key { return value }
+        key = newKey
+        value = LibrarySnapshot.build(playlists: playlists, downloads: downloads)
+        return value
+    }
+}
+
 struct LibraryView: View {
     @EnvironmentObject private var playlists: PlaylistStore
     @EnvironmentObject private var downloads: DownloadManager
     @EnvironmentObject private var coordinator: PlaybackCoordinator
     @EnvironmentObject private var chrome: BottomChromeModel
     @State private var path: [LibraryPage] = []
+    private let cache = LibrarySnapshotCache()
 
-    /// 直接由歌单与下载派生，避免 push 时 snapshot 还没构建好导致列表为空
+    /// 由歌单与下载派生，带缓存：内容没变时不会重复构建
     private var snapshot: LibrarySnapshot {
-        LibrarySnapshot.build(playlists: playlists.playlists, downloads: downloads.records)
+        cache.snapshot(playlists: playlists.playlists, downloads: downloads.records)
     }
 
     var body: some View {
@@ -222,7 +238,7 @@ struct LibraryView: View {
             .listStyle(.insetGrouped)
             .contentMargins(.top, 4, for: .scrollContent)
             .trackBottomChrome(chrome)
-            .bottomChromeInset(chrome)
+            .bottomChromeInset(chrome.chromeHeight)
             .onChange(of: chrome.scrollTopToken) { _, _ in
                 withAnimation(.easeInOut(duration: 0.3)) { proxy.scrollTo("top", anchor: .top) }
             }
@@ -416,7 +432,7 @@ struct LibrarySongsView: View {
                 }
                 .listStyle(.plain)
                 .trackBottomChrome(chrome)
-            .bottomChromeInset(chrome)
+            .bottomChromeInset(chrome.chromeHeight)
             }
         }
         .navigationTitle(title)
@@ -688,7 +704,7 @@ struct LibraryArtistsView: View {
                 }
                 .listStyle(.plain)
                 .trackBottomChrome(chrome)
-            .bottomChromeInset(chrome)
+            .bottomChromeInset(chrome.chromeHeight)
             }
         }
         .navigationTitle("歌手")
@@ -761,7 +777,7 @@ struct LibraryAlbumsView: View {
                 }
                 .listStyle(.plain)
                 .trackBottomChrome(chrome)
-            .bottomChromeInset(chrome)
+            .bottomChromeInset(chrome.chromeHeight)
             }
         }
         .navigationTitle("专辑")

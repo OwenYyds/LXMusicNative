@@ -110,16 +110,9 @@ extension View {
     }
 
     /// 给滚动内容留出底部系统的高度，避免最后一行被遮挡
-    func bottomChromeInset(_ model: BottomChromeModel) -> some View {
-        modifier(BottomChromeInset(model: model))
-    }
-}
-
-struct BottomChromeInset: ViewModifier {
-    @ObservedObject var model: BottomChromeModel
-
-    func body(content: Content) -> some View {
-        content.contentMargins(.bottom, model.chromeHeight + 12, for: .scrollContent)
+    /// 只接收高度值：折叠状态变化时不会让整个列表重新布局
+    func bottomChromeInset(_ height: CGFloat) -> some View {
+        contentMargins(.bottom, height + 12, for: .scrollContent)
     }
 }
 

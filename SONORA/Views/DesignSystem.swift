@@ -59,37 +59,48 @@ struct AMHairline: View {
 // MARK: - 正在播放指示器
 
 /// Apple Music 风格的「正在播放」动画指示器：三根跳动的竖条
+/// 用 scaleEffect 的 CA 动画实现，避免 TimelineView 每帧重算 body
 struct NowPlayingBars: View {
     var isPlaying: Bool
     var tint: Color = AM.accent
     var size: CGFloat = 15
 
-    private let phases: [Double] = [0.0, 0.6, 1.2]
+    @State private var animate = false
+
+    private let factors: [(CGFloat, CGFloat)] = [(0.45, 1.0), (0.75, 0.55), (0.35, 0.9)]
+    private let durations: [Double] = [0.52, 0.42, 0.62]
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: isPlaying ? 0.09 : 3600, paused: !isPlaying)) { context in
-            let time = context.date.timeIntervalSinceReferenceDate
-            HStack(alignment: .bottom, spacing: size * 0.14) {
-                ForEach(Array(phases.enumerated()), id: \.offset) { index, phase in
-                    Capsule()
-                        .fill(tint)
-                        .frame(width: size * 0.22, height: height(index: index, time: time))
-                }
+        HStack(alignment: .bottom, spacing: size * 0.14) {
+            ForEach(0..<3, id: \.self) { index in
+                Capsule()
+                    .fill(tint)
+                    .frame(width: size * 0.22, height: size)
+                    .scaleEffect(
+                        y: scale(for: index),
+                        anchor: .bottom
+                    )
+                    .animation(
+                        isPlaying
+                            ? .easeInOut(duration: durations[index]).repeatForever(autoreverses: true)
+                            : .easeOut(duration: 0.2),
+                        value: animate
+                    )
             }
-            .frame(width: size, height: size, alignment: .bottom)
         }
+        .frame(width: size, height: size, alignment: .bottom)
+        .onAppear { animate = true }
+        .onChange(of: isPlaying) { _, _ in animate = isPlaying }
         .accessibilityLabel(isPlaying ? "正在播放" : "已暂停")
     }
 
-    private func height(index: Int, time: Double) -> CGFloat {
+    private func scale(for index: Int) -> CGFloat {
         guard isPlaying else {
-            // 暂停时保持一个静态的短条形态
-            let base: [CGFloat] = [0.45, 0.7, 0.55]
-            return size * base[index]
+            let staticScale: [CGFloat] = [0.45, 0.7, 0.55]
+            return staticScale[index]
         }
-        let value = sin(time * (3.2 + Double(index) * 0.7) + phases[index])
-        let normalized = (value + 1) / 2      // 0...1
-        return size * (0.3 + 0.7 * CGFloat(normalized))
+        let pair = factors[index]
+        return animate ? pair.1 : pair.0
     }
 }
 

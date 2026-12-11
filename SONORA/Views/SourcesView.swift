@@ -124,7 +124,7 @@ struct SourcesView: View {
             }
 
             .trackBottomChrome(chrome)
-            .bottomChromeInset(chrome)
+            .bottomChromeInset(chrome.chromeHeight)
             .navigationTitle("音源")
             .fileImporter(
                 isPresented: $showImporter,
