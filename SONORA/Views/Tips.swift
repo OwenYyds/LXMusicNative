@@ -82,13 +82,13 @@ struct TipOverlay: View {
 
     var body: some View {
         VStack {
-            Spacer()
             if let tip = center.current {
                 content(tip)
                     .padding(.horizontal, 16)
-                    .padding(.bottom, 8)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .padding(.top, 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
             }
+            Spacer(minLength: 0)
         }
         .animation(.spring(response: 0.34, dampingFraction: 0.86), value: center.current?.id)
         .allowsHitTesting(center.current != nil)

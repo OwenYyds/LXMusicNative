@@ -178,9 +178,9 @@ struct PlayerView: View {
                     }
                 }
         )
-        .overlay(alignment: .bottom) {
+        .overlay(alignment: .top) {
             TipOverlay()
-                .padding(.bottom, 78)
+                .padding(.top, 54)
         }
         .overlay(alignment: .top) {
             if let message = coordinator.transientMessage {

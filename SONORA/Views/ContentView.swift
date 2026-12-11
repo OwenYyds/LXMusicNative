@@ -83,9 +83,9 @@ struct ContentView: View {
             }
             #endif
         }
-        .overlay(alignment: .bottom) {
+        .overlay(alignment: .top) {
             TipOverlay()
-                .padding(.bottom, 8)
+                .padding(.top, 54)
         }
         .overlay(alignment: .top) {
             if let message = coordinator.transientMessage {
