@@ -30,12 +30,19 @@ enum AppTab: Int, CaseIterable, Identifiable {
 
 @MainActor
 final class BottomChromeModel: ObservableObject {
-    @Published var selectedTab: AppTab = .search
+    /// 打开 App 默认停在媒体库
+    @Published var selectedTab: AppTab = .library
     /// 向下滚动时收起为「圆形按钮 + 紧凑迷你播放器 + 搜索」
     @Published var isCollapsed = false
     @Published var showPlayer = false
     /// 点击当前 Tab 时自增，用于让对应页面回到顶部
     @Published var scrollTopToken = UUID()
+    /// 每个 Tab 的根页面 token：变化时重建该 Tab 的导航栈，回到 1 级页面
+    @Published var rootTokens: [AppTab: UUID] = [
+        .search: UUID(),
+        .library: UUID(),
+        .settings: UUID(),
+    ]
     /// 底部系统实测高度，供内容做安全区内缩
     @Published var chromeHeight: CGFloat = 136
     /// 没有正在播放的歌曲时不收起（收起态中间是迷你播放器，空着会很难看）
@@ -50,13 +57,16 @@ final class BottomChromeModel: ObservableObject {
     }
 
     func select(_ tab: AppTab) {
-        if tab == selectedTab {
-            scrollTopToken = UUID()
-        } else {
-            selectedTab = tab
-        }
+        // 无论当前在哪个 Tab、在几级页面，点底部导航都回到该 Tab 的 1 级页面
+        selectedTab = tab
+        scrollTopToken = UUID()
+        rootTokens[tab] = UUID()
         setCollapsed(false)
         lastOffset = 0
+    }
+
+    func rootToken(for tab: AppTab) -> UUID {
+        rootTokens[tab] ?? UUID()
     }
 
     /// 由各 Tab 的滚动视图上报

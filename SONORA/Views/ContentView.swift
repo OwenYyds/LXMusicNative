@@ -13,6 +13,8 @@ struct ContentView: View {
         ZStack(alignment: .bottom) {
             ForEach(AppTab.allCases) { tab in
                 tabRoot(tab)
+                    // 点底部导航回到该 Tab 的 1 级页面：token 变化时重建导航栈
+                    .id(model.rootToken(for: tab))
                     .opacity(model.selectedTab == tab ? 1 : 0)
                     .allowsHitTesting(model.selectedTab == tab)
                     .zIndex(model.selectedTab == tab ? 1 : 0)

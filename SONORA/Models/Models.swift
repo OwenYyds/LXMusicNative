@@ -530,9 +530,11 @@ final class DownloadManager: ObservableObject {
                 try await performDownload(track: track, source: source)
                 DebugLog.write("[DL] done \(track.name)")
                 appendHistory(track: track, success: true, message: nil)
+                TipCenter.shared.show("《\(track.name)》下载完成", symbol: "arrow.down.circle.fill", tint: .green)
             } catch {
                 DebugLog.write("[DL] fail \(track.name) \(error.localizedDescription)")
-                errorMessage = error.localizedDescription
+                // 带上歌曲名，交给全局 errorMessage 监听显示 tips，避免重复弹两次
+                errorMessage = "《\(track.name)》下载失败：\(error.localizedDescription)"
                 appendHistory(track: track, success: false, message: error.localizedDescription)
             }
             currentTrack = nil
