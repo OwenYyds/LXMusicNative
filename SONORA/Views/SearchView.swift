@@ -24,42 +24,6 @@ struct SearchView: View {
     @State private var playlistResults: [PlaylistResult] = []
     @State private var artistResults: [ArtistResult] = []
 
-    @FocusState private var searchFocused: Bool
-
-    private var searchField: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(.secondary)
-
-            TextField("搜索单曲 / 歌单 / 歌手", text: $keyword)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.search)
-                .focused($searchFocused)
-                .onSubmit {
-                    searchFocused = false
-                    Task { await search(reset: true) }
-                }
-
-            if !keyword.isEmpty {
-                Button {
-                    keyword = ""
-                    clearResults()
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 16))
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("清空")
-            }
-        }
-        .padding(.horizontal, 14)
-        .frame(height: 46)
-        .background(Capsule(style: .continuous).fill(Color.primary.opacity(0.07)))
-    }
-
     private var preferredQuality: AudioQuality {
         AudioQuality(rawValue: preferredQualityRaw) ?? .k128
     }
@@ -67,30 +31,6 @@ struct SearchView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                HStack(alignment: .center) {
-                    Text("音乐搜索")
-                        .font(.system(size: 34, weight: .bold))
-                    Spacer(minLength: 8)
-                    Button {
-                        showCharts = true
-                    } label: {
-                        Image(systemName: "chart.bar.fill")
-                            .font(.system(size: 19, weight: .semibold))
-                            .foregroundStyle(AM.accent)
-                            .frame(width: 44, height: 44)
-                            .background(Circle().fill(Color.primary.opacity(0.06)))
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("排行榜")
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 4)
-
-                searchField
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
-
                 Picker("类型", selection: $scope) {
                     ForEach(SearchScope.allCases) { item in
                         Text(item.title).tag(item)
@@ -111,7 +51,23 @@ struct SearchView: View {
                     resultList
                 }
             }
-            .toolbar(.hidden, for: .navigationBar)
+            .navigationTitle("音乐搜索")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showCharts = true
+                    } label: {
+                        Image(systemName: "chart.bar.fill")
+                    }
+                    .accessibilityLabel("排行榜")
+                }
+            }
+            .searchable(
+                text: $keyword,
+                placement: .navigationBarDrawer(displayMode: .always),
+                prompt: "搜索单曲 / 歌单 / 歌手"
+            )
             .onSubmit(of: .search) {
                 Task { await search(reset: true) }
             }
