@@ -186,54 +186,34 @@ struct LibraryView: View {
         cache.snapshot(playlists: playlists.playlists, downloads: downloads.records)
     }
 
+    /// 用 Button + path 显式跳转：比 NavigationLink(value:) 更可控，不会出现跳错页
+    private func categoryRow(_ page: LibraryPage, icon: String, color: Color, title: String) -> some View {
+        Button {
+            guard path.last != page else { return }
+            path.append(page)
+        } label: {
+            HStack(spacing: 8) {
+                LibraryCategoryRow(icon: icon, color: color, title: title)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
             ScrollViewReader { proxy in
             List {
                 Section {
-                    NavigationLink(value: LibraryPage.playlists) {
-                        LibraryCategoryRow(
-                            icon: "music.note.list",
-                            color: AM.accent,
-                            title: "播放列表"
-                        )
-                    }
-                    .id("top")
-                    NavigationLink(value: LibraryPage.artists) {
-                        LibraryCategoryRow(
-                            icon: "music.mic",
-                            color: Color(red: 0.95, green: 0.45, blue: 0.25),
-                            title: "歌手"
-                        )
-                    }
-                    NavigationLink(value: LibraryPage.albums) {
-                        LibraryCategoryRow(
-                            icon: "square.stack",
-                            color: Color(red: 0.35, green: 0.55, blue: 0.95),
-                            title: "专辑"
-                        )
-                    }
-                    NavigationLink(value: LibraryPage.songs) {
-                        LibraryCategoryRow(
-                            icon: "music.note",
-                            color: Color(red: 0.55, green: 0.35, blue: 0.85),
-                            title: "歌曲"
-                        )
-                    }
-                    NavigationLink(value: LibraryPage.downloadManager) {
-                        LibraryCategoryRow(
-                            icon: "arrow.down.circle",
-                            color: Color(red: 0.25, green: 0.65, blue: 0.45),
-                            title: "下载管理"
-                        )
-                    }
-                    NavigationLink(value: LibraryPage.recent) {
-                        LibraryCategoryRow(
-                            icon: "clock",
-                            color: Color(red: 0.45, green: 0.45, blue: 0.5),
-                            title: "最近添加"
-                        )
-                    }
+                    categoryRow(.playlists, icon: "music.note.list", color: AM.accent, title: "播放列表")
+                        .id("top")
+                    categoryRow(.artists, icon: "music.mic", color: Color(red: 0.95, green: 0.45, blue: 0.25), title: "歌手")
+                    categoryRow(.albums, icon: "square.stack", color: Color(red: 0.35, green: 0.55, blue: 0.95), title: "专辑")
+                    categoryRow(.songs, icon: "music.note", color: Color(red: 0.55, green: 0.35, blue: 0.85), title: "歌曲")
+                    categoryRow(.downloadManager, icon: "arrow.down.circle", color: Color(red: 0.25, green: 0.65, blue: 0.45), title: "下载管理")
+                    categoryRow(.recent, icon: "clock", color: Color(red: 0.45, green: 0.45, blue: 0.5), title: "最近添加")
                 }
             }
             .listStyle(.insetGrouped)
