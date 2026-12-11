@@ -249,9 +249,43 @@ struct DownloadHistoryEntry: Codable, Identifiable, Equatable {
     var name: String
     var singer: String
     var albumName: String?
+    /// 重试需要的歌曲信息
+    var platform: String?
+    var songmid: String?
+    var payloadJSON: String?
     var success: Bool
     var message: String?
     var date: Date
+
+    /// 用历史记录还原出可下载的歌曲
+    var musicTrack: MusicTrack? {
+        guard let platformRaw = platform,
+              let platform = MusicPlatform(rawValue: platformRaw),
+              let songmid, !songmid.isEmpty else { return nil }
+        var payload: [String: Any] = [:]
+        if let payloadJSON,
+           let data = payloadJSON.data(using: .utf8),
+           let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            payload = dict
+        }
+        payload["source"] = platform.rawValue
+        payload["songmid"] = songmid
+        payload["name"] = name
+        payload["singer"] = singer
+        if payload["albumName"] == nil { payload["albumName"] = albumName ?? "" }
+        let imageText = (payload["img"] as? String) ?? ""
+        return MusicTrack(
+            platform: platform,
+            songmid: songmid,
+            name: name,
+            singer: singer,
+            albumName: albumName ?? (payload["albumName"] as? String ?? ""),
+            albumId: payload["albumId"] as? String ?? "",
+            interval: payload["interval"] as? String ?? "",
+            imageURL: URL(string: imageText),
+            payload: payload
+        )
+    }
 }
 
 /// 下载进度与落盘：URLSession 的 delegate 方式是唯一能稳定拿到进度的途径
@@ -402,6 +436,27 @@ final class DownloadManager: ObservableObject {
         workerSource = source
         if !workerRunning {
             Task { await runQueue() }
+        }
+    }
+
+    /// 失败记录重试：把这首歌重新放回下载队列
+    @MainActor
+    func retry(_ entry: DownloadHistoryEntry, source: SourceManager) async {
+        if let track = entry.musicTrack {
+            await enqueue(track: track, source: source)
+            return
+        }
+        // 老记录没有存 songmid，退一步按「歌名 + 歌手」搜回来
+        let keyword = "\(entry.name) \(entry.singer)".trimmingCharacters(in: .whitespaces)
+        let candidates = (try? await SearchService.shared.search(
+            platform: .kw, keyword: keyword, page: 1, limit: 10
+        )) ?? []
+        if let match = candidates.first(where: {
+            Self.isSameSong($0, name: entry.name, singer: entry.singer, album: entry.albumName ?? $0.albumName)
+        }) {
+            await enqueue(track: match, source: source)
+        } else {
+            errorMessage = "没能找到《\(entry.name)》，请在搜索里重新下载"
         }
     }
 
@@ -559,12 +614,20 @@ final class DownloadManager: ObservableObject {
     }
 
     private func appendHistory(track: MusicTrack, success: Bool, message: String?) {
+        var payloadJSON: String?
+        if let data = try? JSONSerialization.data(withJSONObject: track.payload),
+           let text = String(data: data, encoding: .utf8) {
+            payloadJSON = text
+        }
         let entry = DownloadHistoryEntry(
             id: UUID().uuidString,
             trackID: track.id,
             name: track.name,
             singer: track.singer,
             albumName: track.albumName,
+            platform: track.platform.rawValue,
+            songmid: track.songmid,
+            payloadJSON: payloadJSON,
             success: success,
             message: message,
             date: Date()

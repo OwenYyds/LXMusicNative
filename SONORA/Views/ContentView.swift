@@ -417,6 +417,7 @@ struct SettingsView: View {
 
 struct DownloadManagerView: View {
     @EnvironmentObject private var chrome: BottomChromeModel
+    @EnvironmentObject private var sources: SourceManager
     @EnvironmentObject private var downloads: DownloadManager
     @EnvironmentObject private var player: PlayerEngine
     @EnvironmentObject private var coordinator: PlaybackCoordinator
@@ -570,6 +571,20 @@ struct DownloadManagerView: View {
                                     .font(.system(size: 12))
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                            if !entry.success {
+                                Button {
+                                    Task { await downloads.retry(entry, source: sources) }
+                                } label: {
+                                    Text("重试")
+                                        .font(.system(size: 13, weight: .medium))
+                                        .padding(.horizontal, 12)
+                                        .frame(height: 28)
+                                        .background(AM.accent.opacity(0.12), in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(AM.accent)
                             }
                         }
                     }
