@@ -573,6 +573,12 @@ struct LibrarySongRow: View {
         } label: {
             Label("添加到歌单", systemImage: "text.badge.plus")
         }
+
+        if let url = downloads.shareURL(for: item.track) {
+            ShareLink(item: url) {
+                Label("分享", systemImage: "square.and.arrow.up")
+            }
+        }
     }
 
     private func playItem() {

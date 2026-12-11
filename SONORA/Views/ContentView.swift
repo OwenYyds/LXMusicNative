@@ -878,6 +878,10 @@ struct DownloadsView: View {
                     Label("添加到歌单", systemImage: "text.badge.plus")
                 }
 
+                ShareLink(item: downloads.fileURL(record)) {
+                    Label("分享", systemImage: "square.and.arrow.up")
+                }
+
                 Button(role: .destructive) {
                     if let index = downloads.records.firstIndex(where: { $0.id == record.id }) {
                         downloads.remove(at: IndexSet(integer: index))

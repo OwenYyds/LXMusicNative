@@ -384,6 +384,15 @@ final class DownloadManager: ObservableObject {
         directory.appendingPathComponent(record.fileName)
     }
 
+    /// 已下载歌曲的本地文件，用于分享
+    func shareURL(for track: MusicTrack) -> URL? {
+        guard let record = records.first(where: {
+            $0.id == track.id || ($0.platform == track.platform && $0.songmid == track.songmid)
+        }) else { return nil }
+        let url = fileURL(record)
+        return fileManager.fileExists(atPath: url.path) ? url : nil
+    }
+
     func coverURL(_ record: DownloadRecord) -> URL? {
         guard let name = record.coverFileName else { return nil }
         let url = directory.appendingPathComponent(name)
