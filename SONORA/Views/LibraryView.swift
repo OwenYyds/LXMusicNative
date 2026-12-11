@@ -154,6 +154,7 @@ enum LibraryPage: Hashable {
     case albums
     case songs
     case downloads
+    case recent
     case downloadManager
 }
 
@@ -177,7 +178,7 @@ struct LibraryView: View {
     @EnvironmentObject private var downloads: DownloadManager
     @EnvironmentObject private var coordinator: PlaybackCoordinator
     @EnvironmentObject private var chrome: BottomChromeModel
-    @State private var debugPage: LibraryPage?
+    @State private var path: [LibraryPage] = []
     private let cache = LibrarySnapshotCache()
 
     /// 由歌单与下载派生，带缓存：内容没变时不会重复构建
@@ -185,47 +186,34 @@ struct LibraryView: View {
         cache.snapshot(playlists: playlists.playlists, downloads: downloads.records)
     }
 
-    /// 直接内联目标视图的 NavigationLink：不经过 value 解析，点哪个进哪个
-    @ViewBuilder
-    private func rowLabel(_ icon: String, _ color: Color, _ title: String) -> some View {
-        LibraryCategoryRow(icon: icon, color: color, title: title)
+    /// 用 Button + path 显式跳转：比 NavigationLink(value:) 更可控，不会出现跳错页
+    private func categoryRow(_ page: LibraryPage, icon: String, color: Color, title: String) -> some View {
+        Button {
+            guard path.last != page else { return }
+            path.append(page)
+        } label: {
+            HStack(spacing: 8) {
+                LibraryCategoryRow(icon: icon, color: color, title: title)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .buttonStyle(.plain)
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollViewReader { proxy in
             List {
                 Section {
-                    NavigationLink {
-                        PlaylistsView()
-                    } label: {
-                        rowLabel("music.note.list", AM.accent, "播放列表")
-                    }
-                    .id("top")
-
-                    NavigationLink {
-                        LibraryArtistsView(snapshot: snapshot)
-                    } label: {
-                        rowLabel("music.mic", Color(red: 0.95, green: 0.45, blue: 0.25), "歌手")
-                    }
-
-                    NavigationLink {
-                        LibraryAlbumsView(snapshot: snapshot)
-                    } label: {
-                        rowLabel("square.stack", Color(red: 0.35, green: 0.55, blue: 0.95), "专辑")
-                    }
-
-                    NavigationLink {
-                        LibrarySongsView(snapshot: snapshot)
-                    } label: {
-                        rowLabel("music.note", Color(red: 0.55, green: 0.35, blue: 0.85), "歌曲")
-                    }
-
-                    NavigationLink {
-                        DownloadManagerView()
-                    } label: {
-                        rowLabel("arrow.down.circle", Color(red: 0.25, green: 0.65, blue: 0.45), "下载管理")
-                    }
+                    categoryRow(.playlists, icon: "music.note.list", color: AM.accent, title: "播放列表")
+                        .id("top")
+                    categoryRow(.artists, icon: "music.mic", color: Color(red: 0.95, green: 0.45, blue: 0.25), title: "歌手")
+                    categoryRow(.albums, icon: "square.stack", color: Color(red: 0.35, green: 0.55, blue: 0.95), title: "专辑")
+                    categoryRow(.songs, icon: "music.note", color: Color(red: 0.55, green: 0.35, blue: 0.85), title: "歌曲")
+                    categoryRow(.downloadManager, icon: "arrow.down.circle", color: Color(red: 0.25, green: 0.65, blue: 0.45), title: "下载管理")
+                    categoryRow(.recent, icon: "clock", color: Color(red: 0.45, green: 0.45, blue: 0.5), title: "最近添加")
                 }
             }
             .listStyle(.insetGrouped)
@@ -237,7 +225,7 @@ struct LibraryView: View {
             }
             .navigationTitle("媒体库")
             .navigationBarTitleDisplayMode(.inline)
-            .navigationDestination(item: $debugPage) { page in
+            .navigationDestination(for: LibraryPage.self) { page in
                 switch page {
                 case .playlists: PlaylistsView()
                 case .artists: LibraryArtistsView(snapshot: snapshot)
@@ -245,18 +233,25 @@ struct LibraryView: View {
                 case .songs: LibrarySongsView(snapshot: snapshot)
                 case .downloads: DownloadsView()
                 case .downloadManager: DownloadManagerView()
+                case .recent:
+                    LibrarySongsView(
+                        snapshot: LibrarySnapshot(
+                            songs: Array(snapshot.songs.sorted { $0.addedAt > $1.addedAt }.prefix(30))
+                        ),
+                        title: "最近添加"
+                    )
                 }
             }
             .task {
                 #if DEBUG
                 if let raw = ProcessInfo.processInfo.environment["LX_AUTO_LIBRARY_PAGE"] {
                     switch raw {
-                    case "playlists": debugPage = .playlists
-                    case "artists": debugPage = .artists
-                    case "albums": debugPage = .albums
-                    case "songs": debugPage = .songs
-                    case "downloads": debugPage = .downloads
-                    case "downloadManager": debugPage = .downloadManager
+                    case "playlists": path = [.playlists]
+                    case "artists": path = [.artists]
+                    case "albums": path = [.albums]
+                    case "songs": path = [.songs]
+                    case "downloads": path = [.downloads]
+                    case "downloadManager": path = [.downloadManager]
                     default: break
                     }
                 }
