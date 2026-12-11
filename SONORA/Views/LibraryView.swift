@@ -148,8 +148,7 @@ final class ArtistArtworkService {
 
 // MARK: - 媒体库首页
 
-enum LibraryPage: Hashable, Identifiable {
-    var id: String { String(describing: self) }
+enum LibraryPage: Hashable {
     case playlists
     case artists
     case albums
@@ -174,7 +173,6 @@ final class LibrarySnapshotCache {
 }
 
 struct LibraryView: View {
-    @State private var debugPage: LibraryPage?
     @EnvironmentObject private var playlists: PlaylistStore
     @EnvironmentObject private var downloads: DownloadManager
     @EnvironmentObject private var coordinator: PlaybackCoordinator
@@ -238,34 +236,6 @@ struct LibraryView: View {
             }
             .navigationTitle("媒体库")
             .navigationBarTitleDisplayMode(.inline)
-            .sheet(item: $debugPage) { page in
-                NavigationStack {
-                    switch page {
-                    case .playlists: PlaylistsView()
-                    case .artists: LibraryArtistsView(snapshot: snapshot)
-                    case .albums: LibraryAlbumsView(snapshot: snapshot)
-                    case .songs: LibrarySongsView(snapshot: snapshot)
-                    case .downloads: DownloadsView()
-                    case .downloadManager: DownloadManagerView()
-                    }
-                }
-            }
-            .task {
-                #if DEBUG
-                // 仅用于截图验证：用 sheet 预览目标页，不参与真正的 push 导航
-                if let raw = ProcessInfo.processInfo.environment["LX_AUTO_LIBRARY_PAGE"] {
-                    switch raw {
-                    case "playlists": debugPage = .playlists
-                    case "artists": debugPage = .artists
-                    case "albums": debugPage = .albums
-                    case "songs": debugPage = .songs
-                    case "downloads": debugPage = .downloads
-                    case "downloadManager": debugPage = .downloadManager
-                    default: break
-                    }
-                }
-                #endif
-            }
             }
         }
     }
