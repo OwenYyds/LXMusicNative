@@ -773,9 +773,16 @@ struct TrackCover: View {
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .task(id: track.id) {
+            // 切歌时先清空上一首的封面状态，否则会一直显示上一张图
+            loadedImage = nil
+            fetchedURL = nil
+
             if let url = displayURL {
-                if loadedImage == nil { loadedImage = CoverImageStore.shared.cached(url) }
-                if loadedImage == nil, let image = await CoverImageStore.shared.load(url) {
+                if let cached = CoverImageStore.shared.cached(url) {
+                    loadedImage = cached
+                    return
+                }
+                if let image = await CoverImageStore.shared.load(url) {
                     loadedImage = image
                 }
                 return
