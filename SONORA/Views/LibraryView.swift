@@ -155,6 +155,7 @@ enum LibraryPage: Hashable {
     case songs
     case downloads
     case recent
+    case downloadManager
 }
 
 @MainActor
@@ -219,11 +220,11 @@ struct LibraryView: View {
                             title: "歌曲"
                         )
                     }
-                    NavigationLink(value: LibraryPage.downloads) {
+                    NavigationLink(value: LibraryPage.downloadManager) {
                         LibraryCategoryRow(
                             icon: "arrow.down.circle",
                             color: Color(red: 0.25, green: 0.65, blue: 0.45),
-                            title: "已下载"
+                            title: "下载管理"
                         )
                     }
                     NavigationLink(value: LibraryPage.recent) {
@@ -251,6 +252,7 @@ struct LibraryView: View {
                 case .albums: LibraryAlbumsView(snapshot: snapshot)
                 case .songs: LibrarySongsView(snapshot: snapshot)
                 case .downloads: DownloadsView()
+                case .downloadManager: DownloadManagerView()
                 case .recent:
                     LibrarySongsView(
                         snapshot: LibrarySnapshot(
@@ -269,6 +271,7 @@ struct LibraryView: View {
                     case "albums": path = [.albums]
                     case "songs": path = [.songs]
                     case "downloads": path = [.downloads]
+                    case "downloadManager": path = [.downloadManager]
                     default: break
                     }
                 }
@@ -521,7 +524,7 @@ struct LibrarySongRow: View {
                     .frame(width: 32, height: 36)
             } else {
                 Button {
-                    Task { await downloads.download(track: item.track, source: sources) }
+                    Task { await downloads.enqueue(track: item.track, source: sources) }
                 } label: {
                     Image(systemName: "arrow.down.circle")
                         .font(.system(size: 17))
@@ -574,7 +577,7 @@ struct LibrarySongRow: View {
         }
 
         Button {
-            Task { await downloads.download(track: item.track, source: sources) }
+            Task { await downloads.enqueue(track: item.track, source: sources) }
         } label: {
             Label(item.isDownloaded ? "已下载" : "下载", systemImage: "arrow.down.circle")
         }

@@ -243,9 +243,76 @@ struct DownloadRecord: Codable, Identifiable, Equatable {
 }
 
 @MainActor
+struct DownloadHistoryEntry: Codable, Identifiable, Equatable {
+    var id: String
+    var trackID: String
+    var name: String
+    var singer: String
+    var success: Bool
+    var message: String?
+    var date: Date
+}
+
+/// 下载进度与落盘：URLSession 的 delegate 方式是唯一能稳定拿到进度的途径
+final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelegate {
+    private let destination: URL
+    private let expectedBytes: Int64
+    private let onProgress: (Double) -> Void
+    private let onComplete: (Result<(URL, URLResponse?), Error>) -> Void
+    private var lastValue: Double = -1
+    private var finished = false
+
+    init(
+        destination: URL,
+        expectedBytes: Int64,
+        onProgress: @escaping (Double) -> Void,
+        onComplete: @escaping (Result<(URL, URLResponse?), Error>) -> Void
+    ) {
+        self.destination = destination
+        self.expectedBytes = expectedBytes
+        self.onProgress = onProgress
+        self.onComplete = onComplete
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didWriteData bytesWritten: Int64,
+        totalBytesWritten: Int64,
+        totalBytesExpectedToWrite: Int64
+    ) {
+        // 很多 CDN 是 chunked 传输、没有 Content-Length，用时长×码率估算总量
+        let total = totalBytesExpectedToWrite > 0 ? totalBytesExpectedToWrite : expectedBytes
+        guard total > 0 else { return }
+        let value = min(max(Double(totalBytesWritten) / Double(total), 0), 0.99)
+        guard value - lastValue >= 0.02 else { return }
+        lastValue = value
+        onProgress(value)
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        guard !finished else { return }
+        finished = true
+        do {
+            if FileManager.default.fileExists(atPath: destination.path) {
+                try? FileManager.default.removeItem(at: destination)
+            }
+            try FileManager.default.moveItem(at: location, to: destination)
+            onComplete(.success((destination, downloadTask.response)))
+        } catch {
+            onComplete(.failure(error))
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard let error, !finished else { return }
+        finished = true
+        onComplete(.failure(error))
+    }
+}
+
 final class DownloadManager: ObservableObject {
     @Published private(set) var records: [DownloadRecord] = []
-    @Published private(set) var activeIDs: Set<String> = []
     @Published var errorMessage: String?
 
     private let directory: URL
@@ -256,8 +323,13 @@ final class DownloadManager: ObservableObject {
         let base = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         directory = base.appendingPathComponent("LXMusicDownloads", isDirectory: true)
         metadataURL = directory.appendingPathComponent("downloads.json")
+        historyURL = directory.appendingPathComponent("history.json")
         try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
         load()
+        if let data = try? Data(contentsOf: historyURL),
+           let decoded = try? JSONDecoder().decode([DownloadHistoryEntry].self, from: data) {
+            history = decoded
+        }
     }
 
     func isDownloaded(_ track: MusicTrack) -> Bool {
@@ -265,7 +337,12 @@ final class DownloadManager: ObservableObject {
     }
 
     func isDownloading(_ track: MusicTrack) -> Bool {
-        activeIDs.contains(track.id)
+        currentTrack?.id == track.id || pending.contains { $0.id == track.id }
+    }
+
+    /// 队列里的进度（0 表示还没开始）
+    func progress(for track: MusicTrack) -> Double {
+        currentTrack?.id == track.id ? currentProgress : 0
     }
 
     func fileURL(_ record: DownloadRecord) -> URL {
@@ -278,81 +355,219 @@ final class DownloadManager: ObservableObject {
         return fileManager.fileExists(atPath: url.path) ? url : nil
     }
 
-    func download(track: MusicTrack, source: SourceManager) async {
-        guard !activeIDs.contains(track.id) else { return }
+    /// 队列里的待下载歌曲（不含正在下载的那一首）
+    @Published private(set) var pending: [MusicTrack] = []
+    /// 正在下载的歌曲
+    @Published private(set) var currentTrack: MusicTrack?
+    /// 当前下载进度 0...1（按已下载字节估算，不追求精确）
+    @Published private(set) var currentProgress: Double = 0
+    /// 下载历史（成功与失败都记录）
+    @Published private(set) var history: [DownloadHistoryEntry] = []
+
+    private var workerRunning = false
+    /// 必须强引用，否则 session 被释放后收不到 delegate 回调
+    private var activeSession: URLSession?
+    private var workerSource: SourceManager?
+    private let historyURL: URL
+
+    /// 加入下载队列；同一时间只下载一首，其余排队
+    @MainActor
+    func enqueue(track: MusicTrack, source: SourceManager) async {
         guard source.info != nil else {
             errorMessage = "请先在「音源」页加载音源"
             return
         }
-        activeIDs.insert(track.id)
-        errorMessage = nil
-        defer { activeIDs.remove(track.id) }
-
-        do {
-            let preferredRaw = UserDefaults.standard.string(forKey: "lx.downloadQuality") ?? AudioQuality.k320.rawValue
-            let preferred = AudioQuality(rawValue: preferredRaw) ?? .k320
-            let allowed = source.supportedQualities(for: track.platform)
-            let quality = track.effectiveQuality(preferred: preferred, allowed: allowed)
-            let urlString = try await source.musicURL(for: track, quality: quality)
-            guard let remoteURL = URL(string: urlString) else {
-                throw AppError.message("音源返回的下载地址无效")
-            }
-            let (tempURL, response) = try await URLSession.shared.download(from: remoteURL)
-            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
-                throw AppError.message("下载失败（HTTP \((response as? HTTPURLResponse)?.statusCode ?? -1)）")
-            }
-            let fileExtension = Self.fileExtension(for: remoteURL, mimeType: http.mimeType)
-            let fileName = "\(track.id).\(fileExtension)"
-            let destination = directory.appendingPathComponent(fileName)
-            if fileManager.fileExists(atPath: destination.path) {
-                try? fileManager.removeItem(at: destination)
-            }
-            try fileManager.moveItem(at: tempURL, to: destination)
-            let attributes = try? fileManager.attributesOfItem(atPath: destination.path)
-            let size = (attributes?[.size] as? NSNumber)?.int64Value ?? 0
-
-            var coverFileName: String?
-            let coverSource: URL?
-            if let imageURL = track.imageURL {
-                coverSource = imageURL
-            } else {
-                coverSource = await CoverService.shared.coverURL(for: track)
-            }
-            if let coverURL = coverSource {
-                if let (data, _) = try? await URLSession.shared.data(from: coverURL), !data.isEmpty {
-                    let name = "\(track.id).jpg"
-                    try? data.write(to: directory.appendingPathComponent(name), options: [.atomic])
-                    coverFileName = name
-                }
-            }
-
-            if let old = records.first(where: { $0.id == track.id }) {
-                try? fileManager.removeItem(at: fileURL(old))
-                if let oldCover = old.coverFileName {
-                    try? fileManager.removeItem(at: directory.appendingPathComponent(oldCover))
-                }
-            }
-            let record = DownloadRecord(
-                id: track.id,
-                platform: track.platform,
-                songmid: track.songmid,
-                name: track.name,
-                singer: track.singer,
-                albumName: track.albumName,
-                albumId: track.albumId,
-                interval: track.interval,
-                quality: quality.rawValue,
-                fileName: fileName,
-                coverFileName: coverFileName,
-                fileSize: size,
-                downloadedAt: Date()
-            )
-            records.removeAll { $0.id == track.id }
-            records.insert(record, at: 0)
-            save()
-        } catch {
-            errorMessage = error.localizedDescription
+        guard !records.contains(where: { $0.id == track.id }) else {
+            errorMessage = "这首已经下载过了"
+            return
         }
+        guard currentTrack?.id != track.id, !pending.contains(where: { $0.id == track.id }) else { return }
+
+        DebugLog.write("[DL] enqueue \(track.name) pending=\(pending.count + 1)")
+        pending.append(track)
+        errorMessage = nil
+        workerSource = source
+        if !workerRunning {
+            Task { await runQueue() }
+        }
+    }
+
+    func cancelPending() {
+        pending.removeAll()
+    }
+
+    /// 串行下载：一首下完再下一首
+    @MainActor
+    private func runQueue() async {
+        guard !workerRunning else { return }
+        workerRunning = true
+        defer {
+            workerRunning = false
+            currentTrack = nil
+            currentProgress = 0
+        }
+
+        while !pending.isEmpty {
+            let track = pending.removeFirst()
+            guard let source = workerSource else {
+                pending.removeAll()
+                return
+            }
+            currentTrack = track
+            currentProgress = 0
+            DebugLog.write("[DL] start \(track.name)")
+            do {
+                try await performDownload(track: track, source: source)
+                DebugLog.write("[DL] done \(track.name)")
+                appendHistory(track: track, success: true, message: nil)
+            } catch {
+                DebugLog.write("[DL] fail \(track.name) \(error.localizedDescription)")
+                errorMessage = error.localizedDescription
+                appendHistory(track: track, success: false, message: error.localizedDescription)
+            }
+            currentTrack = nil
+        }
+    }
+
+    @MainActor
+    private func performDownload(track: MusicTrack, source: SourceManager) async throws {
+        let preferredRaw = UserDefaults.standard.string(forKey: "lx.downloadQuality") ?? AudioQuality.k320.rawValue
+        let preferred = AudioQuality(rawValue: preferredRaw) ?? .k320
+        let allowed = source.supportedQualities(for: track.platform)
+        let quality = track.effectiveQuality(preferred: preferred, allowed: allowed)
+        let urlString = try await source.musicURL(for: track, quality: quality)
+        guard let remoteURL = URL(string: urlString) else {
+            throw AppError.message("音源返回的下载地址无效")
+        }
+
+        let fileExtension = Self.fileExtension(for: remoteURL, mimeType: nil)
+        let fileName = "\(track.id).\(fileExtension)"
+        let destination = directory.appendingPathComponent(fileName)
+
+        var request = URLRequest(url: remoteURL)
+        request.timeoutInterval = 60
+        let expected = Self.expectedBytes(interval: track.interval, quality: quality)
+        let (finalURL, response) = try await downloadFile(
+            request: request,
+            to: destination,
+            expectedBytes: expected,
+            trackID: track.id
+        )
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            try? fileManager.removeItem(at: finalURL)
+            throw AppError.message("下载失败（HTTP \((response as? HTTPURLResponse)?.statusCode ?? -1)）")
+        }
+        let attributes = try? fileManager.attributesOfItem(atPath: finalURL.path)
+        let size = (attributes?[.size] as? NSNumber)?.int64Value ?? 0
+        // 明显不是音频的响应（错误页/空文件）直接判失败
+        guard size > 100_000 else {
+            try? fileManager.removeItem(at: finalURL)
+            throw AppError.message("下载内容异常，请稍后重试")
+        }
+
+        var coverFileName: String?
+        let coverSource: URL?
+        if let imageURL = track.imageURL {
+            coverSource = imageURL
+        } else {
+            coverSource = await CoverService.shared.coverURL(for: track)
+        }
+        if let coverURL = coverSource {
+            if let (data, _) = try? await URLSession.shared.data(from: coverURL), !data.isEmpty {
+                let name = "\(track.id).jpg"
+                try? data.write(to: directory.appendingPathComponent(name), options: [.atomic])
+                coverFileName = name
+            }
+        }
+
+        if let old = records.first(where: { $0.id == track.id }) {
+            try? fileManager.removeItem(at: fileURL(old))
+            if let oldCover = old.coverFileName {
+                try? fileManager.removeItem(at: directory.appendingPathComponent(oldCover))
+            }
+        }
+        let record = DownloadRecord(
+            id: track.id,
+            platform: track.platform,
+            songmid: track.songmid,
+            name: track.name,
+            singer: track.singer,
+            albumName: track.albumName,
+            albumId: track.albumId,
+            interval: track.interval,
+            quality: quality.rawValue,
+            fileName: fileName,
+            coverFileName: coverFileName,
+            fileSize: size,
+            downloadedAt: Date()
+        )
+        records.removeAll { $0.id == track.id }
+        records.insert(record, at: 0)
+        save()
+    }
+
+    /// 用 downloadTask + delegate 拿到进度，返回落盘位置与响应
+    @MainActor
+    private func downloadFile(
+        request: URLRequest,
+        to destination: URL,
+        expectedBytes: Int64,
+        trackID: String
+    ) async throws -> (URL, URLResponse?) {
+        try await withCheckedThrowingContinuation { continuation in
+            var sessionHolder: URLSession?
+            let delegate = DownloadProgressDelegate(
+                destination: destination,
+                expectedBytes: expectedBytes,
+                onProgress: { [weak self] value in
+                    Task { @MainActor in
+                        guard let self, self.currentTrack?.id == trackID else { return }
+                        self.currentProgress = value
+                    }
+                },
+                onComplete: { [weak self] result in
+                    sessionHolder?.finishTasksAndInvalidate()
+                    self?.activeSession = nil
+                    switch result {
+                    case .success(let payload):
+                        continuation.resume(returning: payload)
+                    case .failure(let error):
+                        continuation.resume(throwing: error)
+                    }
+                }
+            )
+            let session = URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
+            sessionHolder = session
+            self.activeSession = session
+            // 不能用带 completionHandler 的版本：那样不会回调 delegate 的 didFinishDownloadingTo
+            let task = session.downloadTask(with: request)
+            task.resume()
+        }
+    }
+
+    private func appendHistory(track: MusicTrack, success: Bool, message: String?) {
+        let entry = DownloadHistoryEntry(
+            id: UUID().uuidString,
+            trackID: track.id,
+            name: track.name,
+            singer: track.singer,
+            success: success,
+            message: message,
+            date: Date()
+        )
+        history.insert(entry, at: 0)
+        if history.count > 100 { history.removeLast(history.count - 100) }
+        saveHistory()
+    }
+
+    func clearHistory() {
+        history.removeAll()
+        saveHistory()
+    }
+
+    private func saveHistory() {
+        guard let data = try? JSONEncoder().encode(history) else { return }
+        try? data.write(to: historyURL, options: [.atomic])
     }
 
     func remove(_ record: DownloadRecord) {
@@ -380,6 +595,27 @@ final class DownloadManager: ObservableObject {
     private func save() {
         guard let data = try? JSONEncoder().encode(records) else { return }
         try? data.write(to: metadataURL, options: [.atomic])
+    }
+
+    /// 用时长 × 码率粗略估算文件大小，给没有 Content-Length 的下载做进度用
+    static func expectedBytes(interval: String, quality: AudioQuality) -> Int64 {
+        let parts = interval.split(separator: ":").compactMap { Int($0) }
+        let seconds: Int
+        switch parts.count {
+        case 3: seconds = parts[0] * 3600 + parts[1] * 60 + parts[2]
+        case 2: seconds = parts[0] * 60 + parts[1]
+        case 1: seconds = parts[0]
+        default: seconds = 0
+        }
+        guard seconds > 0 else { return 0 }
+        let kbps: Double
+        switch quality {
+        case .k128: kbps = 128
+        case .k320: kbps = 320
+        case .flac: kbps = 900
+        case .flac24bit: kbps = 2300
+        }
+        return Int64(Double(seconds) * kbps * 1000 / 8)
     }
 
     private static func fileExtension(for url: URL, mimeType: String?) -> String {

@@ -115,10 +115,12 @@ struct SearchView: View {
                         try? await Task.sleep(nanoseconds: 2_000_000_000)
                         await coordinator.next()
                     }
-                    if ProcessInfo.processInfo.environment["LX_AUTO_DOWNLOAD"] == "1",
-                       let first = results.first {
+                    if ProcessInfo.processInfo.environment["LX_AUTO_DOWNLOAD"] == "1" {
                         await sources.reloadIfNeeded()
-                        await downloads.download(track: first, source: sources)
+                        let count = Int(ProcessInfo.processInfo.environment["LX_AUTO_DOWNLOAD_COUNT"] ?? "1") ?? 1
+                        for track in results.prefix(count) {
+                            await downloads.enqueue(track: track, source: sources)
+                        }
                     }
                 }
                 #endif
@@ -390,7 +392,7 @@ struct SearchView: View {
                 }
 
                 Button {
-                    Task { await downloads.download(track: track, source: sources) }
+                    Task { await downloads.enqueue(track: track, source: sources) }
                 } label: {
                     Label(
                         downloads.isDownloaded(track) ? "已下载" : "下载",
@@ -729,7 +731,7 @@ struct SearchPlaylistView: View {
         downloadingID = track.id
         defer { downloadingID = nil }
         await sources.reloadIfNeeded()
-        await downloads.download(track: track, source: sources)
+        await downloads.enqueue(track: track, source: sources)
         if let error = downloads.errorMessage { errorMessage = error }
     }
 }

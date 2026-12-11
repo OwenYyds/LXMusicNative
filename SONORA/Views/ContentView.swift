@@ -105,6 +105,23 @@ struct ContentView: View {
         }
         .task {
             #if DEBUG
+            if ProcessInfo.processInfo.environment["LX_AUTO_DOWNLOAD"] == "1",
+               let keyword = ProcessInfo.processInfo.environment["LX_AUTO_DOWNLOAD_KEYWORD"] {
+                let count = Int(ProcessInfo.processInfo.environment["LX_AUTO_DOWNLOAD_COUNT"] ?? "3") ?? 3
+                await sources.reloadIfNeeded()
+                for _ in 0..<20 where sources.info == nil {
+                    try? await Task.sleep(nanoseconds: 300_000_000)
+                    await sources.reloadIfNeeded()
+                }
+                try? await Task.sleep(nanoseconds: 800_000_000)
+                if let tracks = try? await SearchService.shared.search(
+                    platform: .kw, keyword: keyword, page: 1, limit: 10
+                ) {
+                    for track in tracks.prefix(count) {
+                        await downloads.enqueue(track: track, source: sources)
+                    }
+                }
+            }
             if ProcessInfo.processInfo.environment["LX_AUTO_PLAY_PLAYLIST"] == "1" {
                 try? await Task.sleep(nanoseconds: 2_500_000_000)
                 if let playlist = playlists.playlists.first {
@@ -397,6 +414,199 @@ struct SettingsView: View {
     }
 }
 
+
+struct DownloadManagerView: View {
+    @EnvironmentObject private var chrome: BottomChromeModel
+    @EnvironmentObject private var downloads: DownloadManager
+    @EnvironmentObject private var player: PlayerEngine
+    @EnvironmentObject private var coordinator: PlaybackCoordinator
+
+    private var hasActive: Bool {
+        downloads.currentTrack != nil || !downloads.pending.isEmpty
+    }
+
+    var body: some View {
+        List {
+            if hasActive {
+                Section {
+                    if let track = downloads.currentTrack {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 12) {
+                                TrackCover(track: track, size: 44, cornerRadius: 8)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(track.name)
+                                        .font(.system(size: 16, weight: .medium))
+                                        .lineLimit(1)
+                                    Text("\(track.singer) · \(Int((downloads.currentProgress * 100).rounded()))%")
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 0)
+                                Image(systemName: "arrow.down")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(AM.accent)
+                            }
+                            ProgressView(value: downloads.currentProgress)
+                                .tint(AM.accent)
+                        }
+                        .padding(.vertical, 2)
+                    }
+
+                    ForEach(downloads.pending) { track in
+                        HStack(spacing: 12) {
+                            TrackCover(track: track, size: 36, cornerRadius: 6)
+                                .opacity(0.55)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(track.name)
+                                    .font(.system(size: 15))
+                                    .lineLimit(1)
+                                Text("等待下载")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 0)
+                            Image(systemName: "clock")
+                                .font(.system(size: 12))
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+                } header: {
+                    HStack {
+                        Text("正在下载")
+                        Spacer()
+                        if !downloads.pending.isEmpty {
+                            Button("取消排队") { downloads.cancelPending() }
+                                .font(.caption)
+                                .textCase(nil)
+                        }
+                    }
+                }
+            }
+
+            Section {
+                if downloads.records.isEmpty {
+                    Text("还没有下载")
+                        .font(.system(size: 14))
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(downloads.records) { record in
+                        Button {
+                            play(record)
+                        } label: {
+                            recordRow(record)
+                        }
+                        .buttonStyle(.plain)
+                        .swipeActions(edge: .trailing) {
+                            Button(role: .destructive) {
+                                downloads.remove(record)
+                            } label: {
+                                Label("删除", systemImage: "trash")
+                            }
+                        }
+                    }
+                }
+            } header: {
+                Text("已下载（\(downloads.records.count)）")
+            }
+
+            Section {
+                if downloads.history.isEmpty {
+                    Text("暂无记录")
+                        .font(.system(size: 14))
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(downloads.history) { entry in
+                        HStack(spacing: 10) {
+                            Image(systemName: entry.success ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                                .font(.system(size: 15))
+                                .foregroundStyle(entry.success ? Color.green : Color.red)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(entry.name)
+                                    .font(.system(size: 14))
+                                    .lineLimit(1)
+                                Text(entry.success
+                                     ? "\(entry.singer) · \(Self.timeText(entry.date))"
+                                     : "\(entry.message ?? "下载失败") · \(Self.timeText(entry.date))")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                }
+            } header: {
+                HStack {
+                    Text("下载历史")
+                    Spacer()
+                    if !downloads.history.isEmpty {
+                        Button("清空") { downloads.clearHistory() }
+                            .font(.caption)
+                            .textCase(nil)
+                    }
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .trackBottomChrome(chrome)
+        .bottomChromeInset(chrome.chromeHeight)
+        .navigationTitle("下载管理")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func recordRow(_ record: DownloadRecord) -> some View {
+        HStack(spacing: 12) {
+            if let url = downloads.coverURL(record),
+               let image = CoverImageStore.shared.localImage(at: url.path) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 44, height: 44)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            } else {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.secondary.opacity(0.15))
+                    .frame(width: 44, height: 44)
+                    .overlay {
+                        Image(systemName: "music.note")
+                            .foregroundStyle(.secondary)
+                    }
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(record.name)
+                    .font(.system(size: 16))
+                    .foregroundStyle(player.current?.id == record.id ? AM.accent : Color.primary)
+                    .lineLimit(1)
+                Text("\(record.singer) · \(record.quality)")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            Text(Self.sizeText(record.fileSize))
+                .font(.system(size: 12))
+                .foregroundStyle(.tertiary)
+        }
+        .contentShape(Rectangle())
+    }
+
+    private func play(_ record: DownloadRecord) {
+        let queue = downloads.records.map(\.musicTrack)
+        Task { await coordinator.play(track: record.musicTrack, queue: queue) }
+    }
+
+    private static func sizeText(_ bytes: Int64) -> String {
+        guard bytes > 0 else { return "" }
+        return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+
+    private static func timeText(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = Calendar.current.isDateInToday(date) ? "HH:mm" : "M月d日 HH:mm"
+        return formatter.string(from: date)
+    }
+}
 
 struct DownloadsView: View {
     @EnvironmentObject private var chrome: BottomChromeModel
@@ -761,7 +971,7 @@ struct PlaylistDetailView: View {
                 }
 
                 Button {
-                    Task { await downloads.download(track: track, source: sources) }
+                    Task { await downloads.enqueue(track: track, source: sources) }
                 } label: {
                     Label("下载", systemImage: "arrow.down.circle")
                 }
@@ -1146,7 +1356,7 @@ struct ChartSongsView: View {
         downloadingID = track.id
         defer { downloadingID = nil }
         await sources.reloadIfNeeded()
-        await downloads.download(track: track, source: sources)
+        await downloads.enqueue(track: track, source: sources)
         if let error = downloads.errorMessage {
             errorMessage = error
         }

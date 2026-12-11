@@ -333,7 +333,7 @@ struct PlayerView: View {
             Menu {
                 Button {
                     if let track = player.current {
-                        Task { await downloads.download(track: track, source: sources) }
+                        Task { await downloads.enqueue(track: track, source: sources) }
                     }
                 } label: {
                     Label(
