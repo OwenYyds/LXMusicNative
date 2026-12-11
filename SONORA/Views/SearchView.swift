@@ -42,11 +42,7 @@ struct SearchView: View {
                 .padding(.bottom, 8)
 
                 if !hasAnyResults && !isSearching {
-                    ContentUnavailableView(
-                        emptyTitle,
-                        systemImage: emptyIcon,
-                        description: Text(emptyDescription)
-                    )
+                    emptyState
                 } else {
                     resultList
                 }
@@ -162,14 +158,6 @@ struct SearchView: View {
         }
     }
 
-    private var emptyTitle: String {
-        switch scope {
-        case .songs: return "搜索音乐"
-        case .playlists: return "搜索歌单"
-        case .artists: return "搜索歌手"
-        }
-    }
-
     private var emptyIcon: String {
         switch scope {
         case .songs: return "music.note"
@@ -178,15 +166,15 @@ struct SearchView: View {
         }
     }
 
-    private var emptyDescription: String {
-        switch scope {
-        case .songs:
-            return "一次搜索酷我、酷狗、QQ音乐、网易云、咪咕"
-        case .playlists:
-            return "输入关键词搜索歌单，点开即可播放"
-        case .artists:
-            return "输入歌手名，点开查看该歌手的歌曲"
+    /// 未搜索时的占位：只留图标，水平居中、垂直略偏上
+    private var emptyState: some View {
+        GeometryReader { proxy in
+            Image(systemName: emptyIcon)
+                .font(.system(size: 54, weight: .light))
+                .foregroundStyle(.quaternary)
+                .position(x: proxy.size.width / 2, y: proxy.size.height * 0.36)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var topAnchorID: String? {
