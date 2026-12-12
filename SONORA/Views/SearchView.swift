@@ -589,6 +589,12 @@ struct SearchPlaylistView: View {
     @State private var errorMessage: String?
     @State private var trackForPlaylist: MusicTrack?
     @State private var downloadingID: String?
+    @State private var page = 1
+    @State private var hasMore = false
+    @State private var isLoadingMore = false
+    @State private var isSaving = false
+
+    private let pageSize = 100
 
     var body: some View {
         Group {
@@ -612,6 +618,28 @@ struct SearchPlaylistView: View {
                         Section {
                             ForEach(tracks) { track in
                                 row(track)
+                                    .onAppear {
+                                        // 最后一行出现时也触发加载，避免底部提示行一直留在屏幕上不再触发
+                                        if track.id == tracks.last?.id {
+                                            Task { await loadMore() }
+                                        }
+                                    }
+                            }
+
+                            if hasMore || isLoadingMore {
+                                HStack {
+                                    Spacer()
+                                    if isLoadingMore {
+                                        ProgressView().controlSize(.small)
+                                    } else {
+                                        ProgressView().controlSize(.small).hidden()
+                                    }
+                                    Spacer()
+                                }
+                                .frame(height: 44)
+                                .onAppear {
+                                    Task { await loadMore() }
+                                }
                             }
                         }
                     }
@@ -620,6 +648,21 @@ struct SearchPlaylistView: View {
             }
             .navigationTitle(playlist.name)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        Task { await savePlaylist() }
+                    } label: {
+                        if isSaving {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: "heart")
+                        }
+                    }
+                    .disabled(isSaving || tracks.isEmpty)
+                    .accessibilityLabel("收藏歌单")
+                }
+            }
             .task { await load() }
             .sheet(item: $trackForPlaylist) { track in
                 AddToPlaylistView(track: track)
@@ -708,10 +751,63 @@ struct SearchPlaylistView: View {
         isLoading = true
         defer { isLoading = false }
         do {
-            tracks = try await SearchService.shared.playlistSongs(playlist)
+            let first = try await SearchService.shared.playlistSongs(playlist, page: 1, limit: pageSize)
+            tracks = first
+            page = 1
+            hasMore = first.count >= pageSize
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// 滚动到底部时继续加载
+    private func loadMore() async {
+        guard hasMore, !isLoadingMore else { return }
+        isLoadingMore = true
+        defer { isLoadingMore = false }
+        do {
+            let next = try await SearchService.shared.playlistSongs(playlist, page: page + 1, limit: pageSize)
+            page += 1
+            let existing = Set(tracks.map(\.id))
+            let fresh = next.filter { !existing.contains($0.id) }
+            hasMore = next.count >= pageSize && !fresh.isEmpty
+            tracks.append(contentsOf: fresh)
+            DebugLog.write("[PLAYLIST] loaded page=\(page) total=\(tracks.count) hasMore=\(hasMore)")
+        } catch {
+            hasMore = false
+            DebugLog.write("[PLAYLIST] load more failed \(error.localizedDescription)")
+        }
+    }
+
+    /// 收藏歌单：把剩余页也拉完，整份存成本地歌单
+    private func savePlaylist() async {
+        guard !isSaving else { return }
+        isSaving = true
+        defer { isSaving = false }
+
+        var all = tracks
+        var nextPage = page
+        var more = hasMore
+        while more, nextPage < 30 {
+            guard let chunk = try? await SearchService.shared.playlistSongs(
+                playlist, page: nextPage + 1, limit: pageSize
+            ) else { break }
+            nextPage += 1
+            let existing = Set(all.map(\.id))
+            let fresh = chunk.filter { !existing.contains($0.id) }
+            if fresh.isEmpty { break }
+            all.append(contentsOf: fresh)
+            more = chunk.count >= pageSize
+        }
+
+        let target = playlists.create(name: playlist.name)
+        for track in all {
+            playlists.add(track, to: target.id)
+        }
+        tracks = all
+        page = nextPage
+        hasMore = more
+        TipCenter.shared.show("已收藏《\(playlist.name)》· \(all.count) 首", symbol: "heart.fill", tint: AM.accent)
     }
 
     private func playAll() {

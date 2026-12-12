@@ -124,6 +124,21 @@ struct ContentView: View {
                     }
                 }
             }
+            if ProcessInfo.processInfo.environment["LX_AUTO_TEST_PLAYLIST_PAGING"] == "1" {
+                let keyword = ProcessInfo.processInfo.environment["LX_AUTO_PLAYLIST_KEYWORD"] ?? "周杰伦"
+                let platform = MusicPlatform(rawValue: ProcessInfo.processInfo.environment["LX_AUTO_PLAYLIST_PLATFORM"] ?? "kw") ?? .kw
+                if let list = try? await SearchService.shared.searchPlaylists(platform: platform, keyword: keyword, page: 1, limit: 5),
+                   let first = list.first {
+                    DebugLog.write("[PLTEST] playlist=\(first.name) id=\(first.rawID)")
+                    for page in 1...3 {
+                        if let songs = try? await SearchService.shared.playlistSongs(first, page: page, limit: 100) {
+                            DebugLog.write("[PLTEST] page=\(page) count=\(songs.count) first=\(songs.first?.name ?? "-")")
+                        } else {
+                            DebugLog.write("[PLTEST] page=\(page) failed")
+                        }
+                    }
+                }
+            }
             if ProcessInfo.processInfo.environment["LX_AUTO_SHARE_PROBE"] == "1" {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 for record in downloads.records.prefix(3) {

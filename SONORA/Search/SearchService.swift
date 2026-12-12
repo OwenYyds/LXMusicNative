@@ -972,13 +972,32 @@ extension SearchService {
         }
     }
 
-    func playlistSongs(_ playlist: PlaylistResult, limit: Int = 100) async throws -> [MusicTrack] {
+    /// 酷狗新版接口只给 filename（"歌手 - 歌名"），这里拆开
+    static func splitKGFileName(_ text: String) -> (singer: String, name: String) {
+        guard let range = text.range(of: " - ") else {
+            return ("", text.trimmingCharacters(in: .whitespaces))
+        }
+        let singer = String(text[..<range.lowerBound]).trimmingCharacters(in: .whitespaces)
+        let name = String(text[range.upperBound...]).trimmingCharacters(in: .whitespaces)
+        return (singer, name)
+    }
+
+    /// 整包返回的平台（网易云 / QQ）在本地切页
+    static func pageSlice<T>(_ items: [T], page: Int, limit: Int) -> [T] {
+        let start = max(page - 1, 0) * limit
+        guard start < items.count else { return [] }
+        return Array(items[start..<min(start + limit, items.count)])
+    }
+
+    /// 分页取歌单歌曲：page 从 1 开始
+    func playlistSongs(_ playlist: PlaylistResult, page: Int = 1, limit: Int = 100) async throws -> [MusicTrack] {
         switch playlist.platform {
         case .kw:
             var components = URLComponents(string: "http://nplserver.kuwo.cn/pl.svc")
             components?.queryItems = [
                 URLQueryItem(name: "op", value: "getlistinfo"), URLQueryItem(name: "pid", value: playlist.rawID),
-                URLQueryItem(name: "pn", value: "0"), URLQueryItem(name: "rn", value: String(limit)),
+                URLQueryItem(name: "pn", value: String(max(page - 1, 0))),
+                URLQueryItem(name: "rn", value: String(limit)),
                 URLQueryItem(name: "encode", value: "utf8"), URLQueryItem(name: "keyset", value: "pl2012"),
                 URLQueryItem(name: "identity", value: "kuwo"), URLQueryItem(name: "pcmp4", value: "1"),
                 URLQueryItem(name: "vipver", value: "MUSIC_9.0.5.0_W1"), URLQueryItem(name: "newver", value: "1"),
@@ -1004,7 +1023,8 @@ extension SearchService {
         case .kg:
             var components = URLComponents(string: "http://mobilecdnbj.kugou.com/api/v3/special/song")
             components?.queryItems = [
-                URLQueryItem(name: "specialid", value: playlist.rawID), URLQueryItem(name: "page", value: "1"),
+                URLQueryItem(name: "specialid", value: playlist.rawID),
+                URLQueryItem(name: "page", value: String(max(page, 1))),
                 URLQueryItem(name: "pagesize", value: String(limit)), URLQueryItem(name: "version", value: "9108"),
                 URLQueryItem(name: "plat", value: "0"), URLQueryItem(name: "area_code", value: "1"),
                 URLQueryItem(name: "with_res_tag", value: "0"),
@@ -1016,10 +1036,14 @@ extension SearchService {
                   let list = payload["info"] as? [[String: Any]] else { throw AppError.message("歌单返回格式不正确") }
             return list.compactMap { item in
                 let songmid = stringValue(item["audio_id"])
-                let name = stringValue(item["songname"])
+                // 新版接口不再返回 songname / authors，只能从 filename（"歌手 - 歌名"）里拆
+                let fileName = stringValue(item["filename"])
+                let parsed = Self.splitKGFileName(fileName)
+                let name = stringValue(item["songname"]).isEmpty ? parsed.name : stringValue(item["songname"])
                 guard !songmid.isEmpty, !name.isEmpty else { return nil }
                 let singers = (item["authors"] as? [[String: Any]] ?? []).compactMap { $0["author_name"] as? String }
-                let singer = singers.isEmpty ? stringValue(item["author_name"]) : singers.joined(separator: "、")
+                var singer = singers.isEmpty ? stringValue(item["author_name"]) : singers.joined(separator: "、")
+                if singer.isEmpty { singer = parsed.singer }
                 let quality = Self.parseKGQuality(item)
                 var imageText = stringValue(item["img"]).replacingOccurrences(of: "{size}", with: "500")
                 if imageText.hasPrefix("http://") { imageText = "https://" + String(imageText.dropFirst(7)) }
@@ -1039,7 +1063,7 @@ extension SearchService {
             guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let result = root["result"] as? [String: Any],
                   let list = result["tracks"] as? [[String: Any]] else { throw AppError.message("歌单返回格式不正确") }
-            return list.compactMap { item in
+            return Self.pageSlice(list, page: page, limit: limit).compactMap { item in
                 let songmid = stringValue(item["id"])
                 let name = stringValue(item["name"])
                 guard !songmid.isEmpty, !name.isEmpty else { return nil }
@@ -1072,7 +1096,7 @@ extension SearchService {
             guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let cdlist = root["cdlist"] as? [[String: Any]],
                   let list = cdlist.first?["songlist"] as? [[String: Any]] else { throw AppError.message("歌单返回格式不正确") }
-            return list.compactMap { item in
+            return Self.pageSlice(list, page: page, limit: limit).compactMap { item in
                 let songmid = stringValue(item["songmid"])
                 let name = stringValue(item["songname"])
                 guard !songmid.isEmpty, !name.isEmpty else { return nil }
