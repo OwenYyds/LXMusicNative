@@ -39,6 +39,17 @@ struct ContentView: View {
                 if tab == "settings" || tab == "sources" { model.selectedTab = .settings }
                 if tab == "search" { model.selectedTab = .search }
             }
+            if ProcessInfo.processInfo.environment["LX_AUTO_TAB_SWITCH"] == "1" {
+                try? await Task.sleep(nanoseconds: 9_000_000_000)
+                DebugLog.write("[TABSW] -> settings")
+                model.select(.settings)
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                DebugLog.write("[TABSW] -> library")
+                model.select(.library)
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                DebugLog.write("[TABSW] -> search")
+                model.select(.search)
+            }
             if ProcessInfo.processInfo.environment["LX_AUTO_TIP_CONFIRM"] == "1" {
                 try? await Task.sleep(nanoseconds: 800_000_000)
                 TipCenter.shared.confirm(

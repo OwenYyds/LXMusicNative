@@ -88,8 +88,10 @@ struct SearchView: View {
                 }
                 if results.isEmpty,
                    let text = ProcessInfo.processInfo.environment["LX_AUTO_SEARCH"],
-                   !text.isEmpty {
+                   !text.isEmpty,
+                   !DebugHooks.didAutoSearch {
                     keyword = text
+                    DebugHooks.didAutoSearch = true
                     await search(reset: true)
                     if ProcessInfo.processInfo.environment["LX_AUTO_LOAD_PLAYLIST"] == "1",
                        let first = playlistResults.first {

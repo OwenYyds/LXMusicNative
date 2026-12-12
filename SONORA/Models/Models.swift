@@ -179,6 +179,11 @@ func doubleValue(_ value: Any?) -> Double {
 
 // MARK: - Debug log (DEBUG only)
 
+/// 调试钩子的一次性标记：Tab 重建时不要重复触发自动搜索/自动播放
+enum DebugHooks {
+    static var didAutoSearch = false
+}
+
 enum DebugLog {
     static func write(_ text: String) {
         #if DEBUG
