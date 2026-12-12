@@ -130,6 +130,7 @@ extension View {
 
 struct BottomChrome: View {
     @ObservedObject var model: BottomChromeModel
+    @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject private var player: PlayerEngine
     @EnvironmentObject private var coordinator: PlaybackCoordinator
     var namespace: Namespace.ID
@@ -184,7 +185,9 @@ struct BottomChrome: View {
         HStack(spacing: 0) {
             ForEach(AppTab.allCases) { tab in
                 Button {
-                    model.select(tab)
+                    withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) {
+                        model.select(tab)
+                    }
                 } label: {
                     VStack(spacing: 3) {
                         Image(systemName: tab.icon)
@@ -204,6 +207,26 @@ struct BottomChrome: View {
         .padding(.horizontal, 6)
         .frame(height: expandedHeight)
         .glassEffect(.regular, in: Capsule(style: .continuous))
+        .glassEffectID("tabBar", in: namespace)
+        // 选中项：Apple Music 风格的高亮胶囊，切换时在三个位置之间滑动
+        .overlay(alignment: .leading) {
+            GeometryReader { proxy in
+                let count = CGFloat(AppTab.allCases.count)
+                let itemWidth = proxy.size.width / count
+                let index = CGFloat(AppTab.allCases.firstIndex(of: model.selectedTab) ?? 0)
+                Capsule(style: .continuous)
+                    .fill(colorScheme == .dark ? Color.black.opacity(0.38) : Color.black.opacity(0.09))
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.10 : 0.0))
+                    )
+                    .shadow(color: .black.opacity(colorScheme == .dark ? 0.25 : 0.06), radius: 5, y: 1)
+                    .frame(width: max(itemWidth - 10, 0), height: expandedHeight - 12)
+                    .offset(x: index * itemWidth + 5, y: 6)
+                    .animation(.spring(response: 0.36, dampingFraction: 0.82), value: model.selectedTab)
+            }
+            .allowsHitTesting(false)
+        }
         .overlay(
             Capsule(style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.05))
