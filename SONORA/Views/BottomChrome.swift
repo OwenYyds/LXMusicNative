@@ -135,8 +135,9 @@ struct BottomChrome: View {
     @EnvironmentObject private var coordinator: PlaybackCoordinator
     var namespace: Namespace.ID
 
-    private let expandedHeight: CGFloat = 64
-    private let collapsedHeight: CGFloat = 54
+    // 参照 Apple Music：迷你播放器与 Tab 栏同高
+    private let expandedHeight: CGFloat = 56
+    private let collapsedHeight: CGFloat = 50
 
     var body: some View {
         // GlassEffectContainer：让相邻的玻璃形状作为一个整体融合，和系统 Tab 栏观感一致
@@ -163,7 +164,9 @@ struct BottomChrome: View {
         }
         }
         .padding(.horizontal, 12)
-        .padding(.bottom, 6)
+        // 贴近屏幕底部（只留出 Home 指示条的空间）
+        .padding(.bottom, 14)
+        .ignoresSafeArea(edges: .bottom)
         .background(
             GeometryReader { proxy in
                 Color.clear.preference(key: ChromeHeightKey.self, value: proxy.size.height)
@@ -298,9 +301,9 @@ struct MiniPlayerPill: View {
     let style: Style
     let onTap: () -> Void
 
-    private var coverSize: CGFloat { style == .expanded ? 48 : 34 }
-    private var cornerRadius: CGFloat { style == .expanded ? 12 : 8 }
-    private var height: CGFloat { style == .expanded ? 64 : 54 }
+    private var coverSize: CGFloat { style == .expanded ? 44 : 32 }
+    private var cornerRadius: CGFloat { style == .expanded ? 10 : 7 }
+    private var height: CGFloat { style == .expanded ? 56 : 50 }
 
     var body: some View {
         HStack(spacing: style == .expanded ? 12 : 10) {
