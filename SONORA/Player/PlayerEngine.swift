@@ -505,10 +505,11 @@ final class PlaybackCoordinator: ObservableObject {
             try await playOnline(track)
         } catch {
             DebugLog.write("[FALLBACK] \(track.name) [\(track.platform.rawValue)] \(error.localizedDescription)")
+            // 兜底流程自己会用 tips 报告每一步结果，这里不再重复提示
             if await tryFallback(from: track) {
                 return
             }
-            errorMessage = "歌曲当前无法播放：\(error.localizedDescription)"
+            DebugLog.write("[FALLBACK] gave up \(error.localizedDescription)")
         }
     }
 
@@ -524,6 +525,7 @@ final class PlaybackCoordinator: ObservableObject {
         player.play(track: track, url: url, quality: quality)
     }
 
+    /// 跨音源兜底：当前源失败 → 逐个尝试其他源，每一步都用 tips 告知，间隔 1 秒
     private func tryFallback(from original: MusicTrack) async -> Bool {
         guard let info = sources.info else { return false }
         // 播放源优先级：网易云 / QQ 音乐优先，其余排后
@@ -533,13 +535,22 @@ final class PlaybackCoordinator: ObservableObject {
         }
         guard !platforms.isEmpty else { return false }
 
+        TipCenter.shared.error("《\(original.name)》当前音源（\(original.platform.title)）无法播放")
+        await fallbackPause()
+
         let queries = [
             "\(original.name) \(original.singer)".trimmingCharacters(in: .whitespacesAndNewlines),
             original.name,
         ].filter { !$0.isEmpty }
 
         for platform in platforms {
-            showTransient("正在尝试 \(platform.title) 音源…", duration: 6)
+            TipCenter.shared.show(
+                "正在替换音源：\(platform.title)…",
+                symbol: "arrow.triangle.2.circlepath",
+                tint: .orange
+            )
+            await fallbackPause()
+
             for query in queries {
                 guard let candidates = try? await SearchService.shared.search(
                     platform: platform, keyword: query, page: 1, limit: 10
@@ -554,13 +565,26 @@ final class PlaybackCoordinator: ObservableObject {
                     queue[currentIndex] = candidate
                     player.play(track: candidate, url: url, quality: quality)
                     DebugLog.write("[FALLBACK] \(original.platform.rawValue) \(original.name)/\(original.singer) -> \(candidate.platform.rawValue) \(candidate.name)/\(candidate.singer)")
-                    showTransient("已切换到 \(candidate.platform.title) 播放", duration: 2)
+                    TipCenter.shared.show(
+                        "已替换为 \(candidate.platform.title) 音源",
+                        symbol: "checkmark.circle.fill",
+                        tint: .green
+                    )
                     return true
                 }
             }
+
+            TipCenter.shared.error("\(platform.title) 也没有找到可播放的版本")
+            await fallbackPause()
         }
-        showTransient("其他音源也没有找到可播放版本")
+
+        TipCenter.shared.error("所有音源都无法播放《\(original.name)》")
         return false
+    }
+
+    /// 兜底流程里的 tips 间隔
+    private func fallbackPause() async {
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
     }
 
     private var preferredQuality: AudioQuality {
