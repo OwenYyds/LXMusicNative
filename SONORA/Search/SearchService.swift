@@ -1159,26 +1159,30 @@ extension SearchService {
             return (track, quality, relevance)
         }
 
-        let sorted = scored.sorted { lhs, rhs in
-            // 音质优先，其次相关性，最后平台优先级（同音质同相关性时网易云/QQ 在前）
-            if lhs.1 != rhs.1 { return lhs.1 > rhs.1 }
-            if lhs.2 != rhs.2 { return lhs.2 > rhs.2 }
-            let lp = Self.platformPriority(lhs.0.platform)
-            let rp = Self.platformPriority(rhs.0.platform)
-            if lp != rp { return lp < rp }
-            return lhs.0.name < rhs.0.name
+        // 同一首歌只保留一个版本：优先网易云 / QQ 音乐，其次音质更高者
+        var best: [String: (track: MusicTrack, quality: Int, relevance: Int)] = [:]
+        for item in scored {
+            let key = Self.dedupeKey(item.0)
+            if let existing = best[key] {
+                let newPriority = Self.platformPriority(item.0.platform)
+                let oldPriority = Self.platformPriority(existing.track.platform)
+                if newPriority < oldPriority || (newPriority == oldPriority && item.1 > existing.quality) {
+                    best[key] = (item.0, item.1, item.2)
+                }
+            } else {
+                best[key] = (item.0, item.1, item.2)
+            }
         }
 
-        var seen = Set<String>()
-        var result: [MusicTrack] = []
-        for item in sorted {
-            let key = Self.dedupeKey(item.0)
-            if seen.contains(key) { continue }
-            seen.insert(key)
-            result.append(item.0)
-        }
+        let result = best.values.sorted { lhs, rhs in
+            // 展示顺序：音质优先，其次相关性
+            if lhs.quality != rhs.quality { return lhs.quality > rhs.quality }
+            if lhs.relevance != rhs.relevance { return lhs.relevance > rhs.relevance }
+            return lhs.track.name < rhs.track.name
+        }.map(\.track)
+
         let page1 = Array(result.prefix(displayLimit))
-        DebugLog.write("[SEARCH] all platforms merged=\(merged.count) kept=\(result.count) page=\(page1.count)")
+        DebugLog.write("[SEARCH] all platforms merged=\(merged.count) kept=\(result.count) page=\(page1.count) platforms=\(page1.map(\.platform.rawValue).joined(separator: ","))")
         return page1
     }
 

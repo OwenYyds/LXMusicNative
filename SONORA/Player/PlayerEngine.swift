@@ -526,7 +526,8 @@ final class PlaybackCoordinator: ObservableObject {
 
     private func tryFallback(from original: MusicTrack) async -> Bool {
         guard let info = sources.info else { return false }
-        let priority: [MusicPlatform] = [.kg, .kw, .tx, .wy, .mg]
+        // 播放源优先级：网易云 / QQ 音乐优先，其余排后
+        let priority: [MusicPlatform] = [.wy, .tx, .kg, .kw, .mg]
         let platforms = priority.filter {
             $0 != original.platform && info.sources[$0.rawValue] != nil
         }
