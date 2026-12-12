@@ -135,8 +135,8 @@ struct BottomChrome: View {
     @EnvironmentObject private var coordinator: PlaybackCoordinator
     var namespace: Namespace.ID
 
-    // 参照 Apple Music：迷你播放器与 Tab 栏同高
-    private let expandedHeight: CGFloat = 56
+    // 参照 Apple Music：Tab 栏比迷你播放器略高
+    private let expandedHeight: CGFloat = 60
     private let collapsedHeight: CGFloat = 50
 
     var body: some View {
@@ -209,7 +209,7 @@ struct BottomChrome: View {
         }
         .padding(.horizontal, 6)
         .frame(height: expandedHeight)
-        .glassEffect(.regular, in: Capsule(style: .continuous))
+        .glassEffect(.regular.interactive(), in: Capsule(style: .continuous))
         .glassEffectID("tabBar", in: namespace)
         // 选中项：Apple Music 风格的高亮胶囊，切换时在三个位置之间滑动
         .overlay(alignment: .leading) {
@@ -270,7 +270,7 @@ struct BottomChrome: View {
                 .font(.system(size: 20, weight: .semibold))
                 .foregroundStyle(.primary)
                 .frame(width: collapsedHeight, height: collapsedHeight)
-                .glassEffect(.regular, in: Circle())
+                .glassEffect(.regular.interactive(), in: Circle())
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -301,9 +301,9 @@ struct MiniPlayerPill: View {
     let style: Style
     let onTap: () -> Void
 
-    private var coverSize: CGFloat { style == .expanded ? 44 : 32 }
+    private var coverSize: CGFloat { style == .expanded ? 40 : 30 }
     private var cornerRadius: CGFloat { style == .expanded ? 10 : 7 }
-    private var height: CGFloat { style == .expanded ? 56 : 50 }
+    private var height: CGFloat { style == .expanded ? 52 : 46 }
 
     var body: some View {
         HStack(spacing: style == .expanded ? 12 : 10) {
@@ -336,7 +336,7 @@ struct MiniPlayerPill: View {
         .padding(.leading, style == .expanded ? 8 : 8)
         .padding(.trailing, 10)
         .frame(height: height)
-        .glassEffect(.regular, in: Capsule(style: .continuous))
+        .glassEffect(.regular.interactive(), in: Capsule(style: .continuous))
         .overlay(alignment: .bottom) {
             if style == .expanded {
                 GeometryReader { proxy in
