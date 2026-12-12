@@ -138,6 +138,8 @@ struct BottomChrome: View {
     private let collapsedHeight: CGFloat = 54
 
     var body: some View {
+        // GlassEffectContainer：让相邻的玻璃形状作为一个整体融合，和系统 Tab 栏观感一致
+        GlassEffectContainer(spacing: 10) {
         VStack(spacing: 8) {
             if model.isCollapsed {
                 collapsedRow
@@ -157,6 +159,7 @@ struct BottomChrome: View {
                 tabBar
                     .transition(.opacity)
             }
+        }
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 6)
@@ -200,10 +203,7 @@ struct BottomChrome: View {
         }
         .padding(.horizontal, 6)
         .frame(height: expandedHeight)
-        .background(
-            Capsule(style: .continuous)
-                .fill(.regularMaterial)
-        )
+        .glassEffect(.regular, in: Capsule(style: .continuous))
         .overlay(
             Capsule(style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.05))
@@ -244,8 +244,7 @@ struct BottomChrome: View {
                 .font(.system(size: 20, weight: .semibold))
                 .foregroundStyle(.primary)
                 .frame(width: collapsedHeight, height: collapsedHeight)
-                .background(Circle().fill(.regularMaterial))
-                .overlay(Circle().strokeBorder(Color.primary.opacity(0.05)))
+                .glassEffect(.regular, in: Circle())
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -311,7 +310,7 @@ struct MiniPlayerPill: View {
         .padding(.leading, style == .expanded ? 8 : 8)
         .padding(.trailing, 10)
         .frame(height: height)
-        .background(Capsule(style: .continuous).fill(.regularMaterial))
+        .glassEffect(.regular, in: Capsule(style: .continuous))
         .overlay(alignment: .bottom) {
             if style == .expanded {
                 GeometryReader { proxy in
